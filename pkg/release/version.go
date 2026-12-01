@@ -4,7 +4,7 @@
 package release
 
 const (
-	ID string = "v1.28.2"
+	ID string = "v1.28.3"
 )
 
 // Version returns the release version to report. buildVersion is the value
