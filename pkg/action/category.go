@@ -31,20 +31,25 @@ func MatchesAnyCategory(ruleID string, categories []string) bool {
 }
 
 // FilterBehaviorsByCategory returns the subset of behaviors whose ID
-// matches any of the supplied categories, plus the count of dropped
-// entries. Empty/nil categories returns the input slice unchanged.
-func FilterBehaviorsByCategory(behaviors []*malcontent.Behavior, categories []string) ([]*malcontent.Behavior, int) {
-	if len(categories) == 0 {
+// matches any of the supplied categories and none of the excluded ones,
+// plus the count of dropped entries. Categories and excluded categories
+// match as MatchesAnyCategory describes, so an exclusion wins over a
+// broader category: categories "net" and excluded "net/url" keep
+// "net/http" and drop "net/url/request". Empty/nil categories keep
+// every behavior that no excluded category matches; when both are
+// empty, the input slice is returned unchanged.
+func FilterBehaviorsByCategory(behaviors []*malcontent.Behavior, categories, excluded []string) ([]*malcontent.Behavior, int) {
+	if len(categories) == 0 && len(excluded) == 0 {
 		return behaviors, 0
 	}
-	prefixes := buildCategoryPrefixes(categories)
+	include, exclude := buildCategoryPrefixes(categories), buildCategoryPrefixes(excluded)
 	kept := make([]*malcontent.Behavior, 0, len(behaviors))
 	dropped := 0
 	for _, b := range behaviors {
 		if b == nil {
 			continue
 		}
-		if matchesPrefixes(b.ID, prefixes) {
+		if (len(categories) == 0 || matchesPrefixes(b.ID, include)) && !matchesPrefixes(b.ID, exclude) {
 			kept = append(kept, b)
 		} else {
 			dropped++
@@ -58,15 +63,15 @@ func FilterBehaviorsByCategory(behaviors []*malcontent.Behavior, categories []st
 // report itself; callers that want empty reports removed must do so
 // explicitly. Returns false only when the report ended up with zero matching
 // behaviors.
-func trimFileReportBehaviors(fr *malcontent.FileReport, categories []string) bool {
-	if fr == nil || len(categories) == 0 {
+func trimFileReportBehaviors(fr *malcontent.FileReport, categories, excluded []string) bool {
+	if fr == nil || (len(categories) == 0 && len(excluded) == 0) {
 		return true
 	}
 	if fr.Skipped != "" {
 		return true
 	}
 	all := fr.Behaviors
-	kept, dropped := FilterBehaviorsByCategory(all, categories)
+	kept, dropped := FilterBehaviorsByCategory(all, categories, excluded)
 	fr.Behaviors = kept
 	fr.FilteredBehaviors += dropped
 	if dropped > 0 {
@@ -107,25 +112,31 @@ func rescore(fr *malcontent.FileReport, all []*malcontent.Behavior) {
 }
 
 // TrimFileReport trims behaviors on a single FileReport to those matching
-// any of the categories. Returns true when at least one behavior remains
-// (useful for callers that want to skip rendering empty reports). Empty/nil
-// categories is a no-op (returns true).
-func TrimFileReport(fr *malcontent.FileReport, categories []string) bool {
-	return trimFileReportBehaviors(fr, categories)
+// any of the categories and none of the excluded categories, as
+// FilterBehaviorsByCategory selects them. Returns true when at least one
+// behavior remains (useful for callers that want to skip rendering empty
+// reports). Empty/nil categories and excluded categories is a no-op
+// (returns true).
+func TrimFileReport(fr *malcontent.FileReport, categories, excluded []string) bool {
+	return trimFileReportBehaviors(fr, categories, excluded)
 }
 
 // ApplyCategoryFilter trims each FileReport in the report so that only
-// behaviors matching one of the categories remain, then removes any
-// FileReport whose behavior list became empty. Empty/nil categories is
-// a no-op. Use this for analyze/scan output where empty entries are
-// noise — for the diff path, prefer TrimFileReport per-file so that
-// reconciliation can still see both sides of a change.
-func ApplyCategoryFilter(r *malcontent.Report, categories []string) {
-	if r == nil || r.Files == nil || len(categories) == 0 {
+// behaviors matching one of the categories and none of the excluded
+// categories remain. When categories are given, it then removes any
+// FileReport whose behavior list became empty; excluded categories alone
+// remove no file, since they only hide matches, and leave the rescored
+// file to the minimum file risk like a file without findings. Empty/nil
+// categories and excluded categories is a no-op. Use this for
+// analyze/scan output where empty entries are noise — for the diff path,
+// prefer TrimFileReport per-file so that reconciliation can still see
+// both sides of a change.
+func ApplyCategoryFilter(r *malcontent.Report, categories, excluded []string) {
+	if r == nil || r.Files == nil || (len(categories) == 0 && len(excluded) == 0) {
 		return
 	}
 	r.Files.Range(func(key string, fr *malcontent.FileReport) bool {
-		if !trimFileReportBehaviors(fr, categories) {
+		if !trimFileReportBehaviors(fr, categories, excluded) && len(categories) > 0 {
 			r.Files.Delete(key)
 		}
 		return true

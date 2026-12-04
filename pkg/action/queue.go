@@ -853,7 +853,7 @@ func (q *scanQueue) runEntry(t task) {
 		return
 	}
 	entry := strings.TrimPrefix(t.path, a.tmpRoot)
-	TrimFileReport(fr, q.c.RuleCategories)
+	TrimFileReport(fr, q.c.RuleCategories, q.c.ExcludeRuleCategories)
 	if err := meetExitCriteria(fr, archiveEntryKey(a.displayPath, entry, q.c.TrimPrefixes), q.c, q.matchChan, q.matchOnce); err != nil {
 		q.fail(err)
 		return
