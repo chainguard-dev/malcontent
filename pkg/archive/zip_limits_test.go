@@ -92,7 +92,7 @@ func TestExtractZipConfiguredRatioCap(t *testing.T) {
 			t.Parallel()
 			src := filepath.Join(t.TempDir(), "stored.zip")
 			zipSpecWrite(t, src, zip.Store, []zipSpecEntry{{name: "data.bin", body: strings.Repeat("z", 4096)}})
-			ctx := malcontent.ContextWithConfig(t.Context(), &malcontent.Config{MaxArchiveRatio: tt.ratio})
+			ctx := malcontent.ContextWithConfig(t.Context(), &malcontent.Config{MaxArchiveRatio: tt.ratio, ArchiveRatioFloorBytes: -1})
 
 			err := ExtractZip(ctx, filepath.Join(t.TempDir(), "out"), src)
 			if got := errors.Is(err, file.ErrArchiveRatioCap); got != tt.wantCap {
@@ -228,7 +228,9 @@ func TestExtractZipPartialExtractionIsDeterministic(t *testing.T) {
 			}
 			d := filepath.Join(t.TempDir(), "out")
 
-			err := ExtractZip(t.Context(), d, src)
+			// The fixtures are a few MiB, so the ratio applies at any size.
+			ctx := malcontent.ContextWithConfig(t.Context(), &malcontent.Config{ArchiveRatioFloorBytes: -1})
+			err := ExtractZip(ctx, d, src)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ExtractZip error: got = %v, want = %v", err, tt.wantErr)
 			}

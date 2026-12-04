@@ -55,13 +55,18 @@ type Config struct {
 	// MaxArchiveRatio caps the uncompressed:compressed expansion ratio.
 	// Zero means use file.DefaultMaxArchiveRatio.
 	MaxArchiveRatio float64
-	MaxDepth        int
-	MaxImageSize    int64
-	MaxScanFiles    int
-	MinFileRisk     int
-	MinRisk         int
-	OCI             bool
-	OCIAuth         bool
+	// ArchiveRatioFloorBytes is how many uncompressed bytes one archive may
+	// write before MaxArchiveRatio applies to it. Zero means use
+	// file.DefaultArchiveRatioFloorBytes; a negative value applies the ratio
+	// at any size.
+	ArchiveRatioFloorBytes int64
+	MaxDepth               int
+	MaxImageSize           int64
+	MaxScanFiles           int
+	MinFileRisk            int
+	MinRisk                int
+	OCI                    bool
+	OCIAuth                bool
 	// OCI transport hardening fields. Zero values trigger sane defaults inside archive.OCIWithConfig; configure via With... setters or environment.
 	OCIPullTimeoutSeconds    int
 	OCIRetryMaxAttempts      int
