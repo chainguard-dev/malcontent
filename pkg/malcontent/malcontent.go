@@ -30,8 +30,15 @@ type Renderer interface {
 }
 
 type Config struct {
-	Concurrency    int
-	ExitExtraction bool
+	Concurrency int
+	// ExcludeRuleCategories drops the behaviors whose rule path is one of
+	// these categories or lies below one ("fs" drops "fs/path/tmp"), even
+	// when RuleCategories selects them. The file reports that lose
+	// behaviors are rescored from the ones they keep; unlike
+	// RuleCategories, it removes no file report, so MinFileRisk judges one
+	// left without behaviors like a file without findings.
+	ExcludeRuleCategories []string
+	ExitExtraction        bool
 	// ExitOnExtractorPanic: when true, fail-loud on extractor panic by
 	// terminating the process after the panic is logged. Zero-value false
 	// preserves the historical catch-and-continue behavior.
