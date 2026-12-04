@@ -6,11 +6,26 @@ A repo containing some of my privately developed Yara rules.
 To contribute to the community.
 
 ## Can I use these rules?
-Of course! That's why I created this repo. 
+Of course! That's why I created this repository.
 
 You can use them in your detection systems. For example, [CAPE sandbox](https://github.com/kevoreilly/CAPEv2), [MalwareBazaar](https://bazaar.abuse.ch/), [UnPac.me](https://www.unpac.me/) and [VirusTotal](https://www.virustotal.com/) (must be logged in, signup is free) and others are using these rules. Furthermore, the rules can work natively with [AssemblyLine](https://www.cyber.gc.ca/en/tools-services/assemblyline) due to the CCCS Yara rule standard adoption.
 
+For filesystem and process scanning instructions, see the [YARA Scanning Guide](./YARA%20Scanning%20Guide.md).
+
 All rules are TLP:CLEAR, so you can use and distribute them freely. Please retain the meta. 
+
+## Actions
+There's two workflows running on this Github repository:
+
+* [YARA-CI](https://yara-ci.cloud.virustotal.com/): runs automatically to detect signature errors, as well as false positives and false negatives.
+* [Package Yara rules](https://github.com/bartblaze/Yara-rules/blob/master/.github/workflows/yara.yml): allows download of a complete rules file (all Yara rules from this repo in one file) for convenience.
+
+This rules file, `rules.yar`, can be downloaded from the [Actions](https://github.com/bartblaze/Yara-rules/actions) tab > Choose the last workflow run > Artifacts. Scroll down and you will be able to download, but you must be logged in to Github:
+
+![image](https://github.com/user-attachments/assets/904aa2af-8b91-4c01-97b4-db24f9659005)
+
+
+[![Package Yara Rules](https://github.com/bartblaze/Yara-rules/actions/workflows/yara.yml/badge.svg)](https://github.com/bartblaze/Yara-rules/actions/workflows/yara.yml)
 
 ## Help! A generic rule is hitting my software!
 If one of the rules in the [generic](https://github.com/bartblaze/Yara-rules/tree/master/rules/generic) rules section hits on your software: this is not a false positive. It is simply an objective fact that, for example, your software has been compiled or wrapped using AutoIT. It equally does **not** mean your software is malicious. 
@@ -19,25 +34,15 @@ The Yara rules presented here do **not** influence antivirus detection results i
 
 Note the `meta` section also mentions `category = "INFO"`, in which case it is a purely generic or informational rule.
 
-## Actions
-There's two workflows running on this Github repository:
-
-* [YARA-CI](https://yara-ci.cloud.virustotal.com/): runs automatically to detect signature errors, as well as false positives and false negatives.
-* [Package Yara rules](https://github.com/bartblaze/Yara-rules/blob/master/.github/workflows/yara.yml): allows download of a complete rules file (all Yara rules from this repo in one file) for convenience from the Actions tab > Choose the last workflow run > Artifacts. Scroll down and you will be able to download, but you must be logged in to Github:
-
-![image](https://github.com/user-attachments/assets/904aa2af-8b91-4c01-97b4-db24f9659005)
-
-
-[![Package Yara Rules](https://github.com/bartblaze/Yara-rules/actions/workflows/yara.yml/badge.svg)](https://github.com/bartblaze/Yara-rules/actions/workflows/yara.yml)
 
 ## Minimum Yara version needed?
-**v3.3.0** is minimally needed, as some rules may require a specific module. Note that it's recommended to always use the latest Yara version as found [here](https://github.com/VirusTotal/yara/releases). Yara 4.5.5, likely the last release to be available, works without issue.
+**v3.3.0** is minimally needed, as some rules may require a specific module. Note that it's recommended to always use the latest Yara version as found [here](https://github.com/VirusTotal/yara/releases).
 
 ## Do the rules work with YARA-X?
-[Yara-X](https://github.com/VirusTotal/yara-x), a rewrite of Yara in Rust, has no difficulty running the rules in this repo. At time of writing, YARA-X v1.x and above works fine with the rules presented here.
+Yes. [Yara-X](https://github.com/VirusTotal/yara-x), a rewrite of Yara in Rust, can also be used to run the rules.
 
 ## Feedback?
-If you spot an issue or improvement with one of the rules, feel free to submit a PR or open an Issue.
+If you discover an issue or improvement with one of the rules, feel free to submit a PR or open an Issue. I do not accept new rules however, only modifications to existing ones.
 
 # Extra
 
@@ -57,3 +62,7 @@ More information: https://www.us-cert.gov/tlp
 
 ## Where can I find other open-source Yara rules?
 InQuest has made a Github repo which contains a curated list of Yara rules: https://github.com/InQuest/awesome-yara.
+
+## I still need help!
+
+Contact me on Twitter / X: https://x.com/bartblaze or via the form on my blog: https://bartblaze.blogspot.com/. Ensure to review the [YARA Scanning Guide](./YARA%20Scanning%20Guide.md) as well.

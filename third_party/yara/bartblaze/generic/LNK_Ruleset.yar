@@ -463,3 +463,31 @@ rule WebDAV_in_LNK
     condition:
         isLNK and any of them
 }
+
+rule Encryption_in_LNK
+{
+    meta:
+        id = "76Q318fgbG67BbMsnsHW7l"
+        fingerprint = "v1_sha256_0e266ec0968679e35f2020125826fea6367d29e51e107bc35f58e6852fc9a54a"
+        version = "1.0"
+        date = "2026-12-03"
+        modified = "2026-12-03"
+        status = "RELEASED"
+        sharing = "TLP:CLEAR"
+        source = "BARTBLAZE"
+        author = "@bartblaze"
+        description = "Identifies encryption artefacts in shortcut (LNK) file, likely decrypts embedded data."
+        category = "INFO"
+
+    strings:
+        $ = "RijndaelManaged()"
+        $ = "rijndael.Mode"
+        $ = "rijndael.Padding"
+        $ = "rijndael.KeySize"
+        $ = "rijndael.BlockSize"
+        $ = "rijndael.IV"
+        $ = "rijndael.Key"
+		
+    condition:
+        isLNK and any of them
+}
