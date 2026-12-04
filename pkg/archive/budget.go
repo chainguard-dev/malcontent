@@ -39,7 +39,8 @@ func newTreeCounter(ctx context.Context, c *malcontent.Config) *file.ArchiveCoun
 }
 
 // budget charges what one extraction writes against two caps: the expansion
-// ratio of the archive being extracted, measured against its own size, and
+// ratio of the archive being extracted, measured against its own size once
+// it has written more than the configured floor, and
 // the byte cap shared by every archive in its nested tree, so that archives
 // nested inside archives cannot multiply what one scanned file writes. A nil
 // budget charges nothing.
@@ -55,12 +56,16 @@ type budget struct {
 // defaults, so zero-config callers still receive finite caps.
 func newArchiveCounter(ctx context.Context, inputBytes int64) *budget {
 	_, maxRatio := resolveArchiveCaps(ctx)
+	floor := file.DefaultArchiveRatioFloorBytes
+	if cfg := malcontent.ConfigFromContext(ctx); cfg != nil && cfg.ArchiveRatioFloorBytes != 0 {
+		floor = max(cfg.ArchiveRatioFloorBytes, 0)
+	}
 	tree, ok := ctx.Value(treeBudgetKey{}).(*file.ArchiveCounter)
 	if !ok || tree == nil {
 		tree = newTreeCounter(ctx, nil)
 	}
 	return &budget{
-		archive: &file.ArchiveCounter{MaxRatio: maxRatio, InputBytes: inputBytes},
+		archive: &file.ArchiveCounter{MaxRatio: maxRatio, InputBytes: inputBytes, RatioFloorBytes: floor},
 		tree:    tree,
 	}
 }

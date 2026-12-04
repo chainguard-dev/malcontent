@@ -4,6 +4,7 @@
 package archive
 
 import (
+	"bytes"
 	"compress/gzip"
 	"errors"
 	"os"
@@ -302,7 +303,7 @@ func TestExtractGzip_RatioCap_Fires(t *testing.T) {
 		t.Fatalf("close gz file: %v", err)
 	}
 
-	cfg := &malcontent.Config{MaxArchiveRatio: 2}
+	cfg := &malcontent.Config{MaxArchiveRatio: 2, ArchiveRatioFloorBytes: -1}
 	ctx := malcontent.ContextWithConfig(t.Context(), cfg)
 
 	dst := filepath.Join(tmp, "out")
@@ -383,6 +384,47 @@ func TestResolveArchiveCaps_ConfigOverrides(t *testing.T) {
 			}
 			if gotRatio != tc.wantRatio {
 				t.Fatalf("maxRatio = %v; want %v", gotRatio, tc.wantRatio)
+			}
+		})
+	}
+}
+
+// TestArchiveRatioFloor pins that the ratio cap leaves a small archive alone
+// and still stops a large one. Zeros compress about a thousand times, far
+// past the default ratio of 100: 1 MiB of them is under the default floor
+// and is extracted; 32 MiB is over it and is not. With the floor turned off
+// the small archive fails too.
+func TestArchiveRatioFloor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		payload int
+		cfg     *malcontent.Config
+		wantCap bool
+	}{
+		{name: "under the default floor", payload: 1 << 20},
+		{name: "over the default floor", payload: 32 << 20, wantCap: true},
+		{name: "floor turned off", payload: 1 << 20, cfg: &malcontent.Config{ArchiveRatioFloorBytes: -1}, wantCap: true},
+		{name: "floor raised past the archive", payload: 32 << 20, cfg: &malcontent.Config{ArchiveRatioFloorBytes: 64 << 20}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gz bytes.Buffer
+			gw := gzip.NewWriter(&gz)
+			if _, err := gw.Write(make([]byte, tc.payload)); err != nil {
+				t.Fatal(err)
+			}
+			if err := gw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			src := writeTemp(t, "zeros.gz", gz.Bytes())
+			ctx := t.Context()
+			if tc.cfg != nil {
+				ctx = malcontent.ContextWithConfig(ctx, tc.cfg)
+			}
+			err := ExtractGzip(ctx, t.TempDir(), src)
+			if got := errors.Is(err, file.ErrArchiveRatioCap); got != tc.wantCap {
+				t.Errorf("ErrArchiveRatioCap: got = %v (err %v), want = %v", got, err, tc.wantCap)
 			}
 		})
 	}

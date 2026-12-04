@@ -68,6 +68,7 @@ var (
 	includeDataFilesFlag      bool
 	maxArchiveBytesFlag       int64
 	maxArchiveRatioFlag       float64
+	archiveRatioFloorFlag     int64
 	maxDepthFlag              int
 	maxImageSizeFlag          int64
 	maxScanFilesFlag          int
@@ -383,6 +384,13 @@ func globalFlags() []cli.Flag {
 			Value:       file.DefaultMaxArchiveRatio,
 			Usage:       "Maximum uncompressed:compressed expansion ratio for archive extraction (0 or less for the built-in default)",
 			Destination: &maxArchiveRatioFlag,
+			Local:       false,
+		},
+		&cli.Int64Flag{
+			Name:        "archive-ratio-floor-bytes",
+			Value:       file.DefaultArchiveRatioFloorBytes,
+			Usage:       "Uncompressed bytes one archive may write before --max-archive-ratio applies to it (0 for the built-in default, negative to apply the ratio at any size)",
+			Destination: &archiveRatioFloorFlag,
 			Local:       false,
 		},
 		&cli.IntFlag{
@@ -786,6 +794,7 @@ func configFromFlags() (malcontent.Config, error) {
 		IncludeDataFiles:         includeDataFiles,
 		MaxArchiveBytes:          maxArchiveBytesFlag,
 		MaxArchiveRatio:          maxArchiveRatioFlag,
+		ArchiveRatioFloorBytes:   archiveRatioFloorFlag,
 		MaxDepth:                 maxDepthFlag,
 		MaxImageSize:             maxImageSizeFlag,
 		MaxScanFiles:             maxScanFilesFlag,

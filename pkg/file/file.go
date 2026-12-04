@@ -20,6 +20,12 @@ const (
 	MaxBytes               int64   = 1 << 32   // 4096MB
 	DefaultMaxArchiveBytes int64   = 32 << 30  // 32GiB total uncompressed across all entries
 	DefaultMaxArchiveRatio float64 = 100       // uncompressed/input expansion ceiling
+	// DefaultArchiveRatioFloorBytes is what an archive may expand to whatever
+	// its ratio. The ratio cap exists to stop a small archive writing a great
+	// deal; a small archive that writes little is ordinary repetitive data,
+	// such as a few KB of compressed JSON. The byte cap still bounds how many
+	// such archives one scan extracts.
+	DefaultArchiveRatioFloorBytes int64 = 16 << 20 // 16MiB
 )
 
 // ErrArchiveBytesCap is returned by ArchiveCounter.Add once the running total
@@ -47,6 +53,9 @@ type ArchiveCounter struct {
 	MaxBytes   int64   // 0 = unlimited
 	MaxRatio   float64 // <= 0 = unlimited; ratio measured against InputBytes
 	InputBytes int64   // size of the outer archive blob; 0 disables ratio check
+	// RatioFloorBytes is the total the ratio cap never fails below; 0 applies
+	// the ratio at any size.
+	RatioFloorBytes int64
 
 	// warnOnce guards a single warning emission per counter when
 	// MaxRatio*InputBytes would overflow the int64 byte domain.
@@ -74,7 +83,7 @@ func (c *ArchiveCounter) Available() int64 {
 	}
 	// Add fails once the total exceeds the threshold, so a total up to the
 	// threshold rounded down is accepted.
-	threshold := c.MaxRatio * float64(c.InputBytes)
+	threshold := max(c.MaxRatio*float64(c.InputBytes), float64(c.RatioFloorBytes))
 	if threshold >= math.MaxInt64 {
 		return avail
 	}
@@ -103,7 +112,7 @@ func (c *ArchiveCounter) Add(n int) error {
 	// and no int64 total can exceed a threshold of 2^63 or more, so that
 	// boundary already leaves the cap inactive.
 	if c.MaxRatio > 0 && c.InputBytes > 0 {
-		threshold := c.MaxRatio * float64(c.InputBytes)
+		threshold := max(c.MaxRatio*float64(c.InputBytes), float64(c.RatioFloorBytes))
 		if threshold >= math.MaxInt64 {
 			c.warnOnce.Do(func() {
 				logWarn(
