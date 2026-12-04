@@ -277,3 +277,31 @@ func treeSize(t *testing.T, dir string) (int, int64) {
 	}
 	return files, size
 }
+
+// TestMisnamedCompressedFileIsScannedAsAFile pins that a file named like a
+// compressed stream whose content is not one does not fail extraction, even
+// when extraction errors end the scan. Debian ships such a file:
+// /var/lib/dpkg/alternatives/builtins.7.gz is update-alternatives' text
+// record for a man page of that name.
+func TestMisnamedCompressedFileIsScannedAsAFile(t *testing.T) {
+	t.Parallel()
+	record := []byte("auto\n/usr/share/man/man7/builtins.7.gz\n\n/usr/share/man/man7/bash-builtins.7.gz\n10\n\n")
+	for _, name := range []string{"builtins.7.gz", "notes.bz2", "notes.zst"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := writeTemp(t, "outer.tar", nestIn(t, name, record))
+			dir, err := ExtractArchiveToTempDir(t.Context(), malcontent.Config{ExitExtraction: true}, src)
+			if err != nil {
+				t.Fatalf("ExtractArchiveToTempDir: got = %v, want = nil", err)
+			}
+			defer cleanupTempDir(t.Context(), dir)
+			got, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatalf("read %s from the tree: %v", name, err)
+			}
+			if !bytes.Equal(got, record) {
+				t.Errorf("%s content: got = %q, want = %q", name, got, record)
+			}
+		})
+	}
+}
