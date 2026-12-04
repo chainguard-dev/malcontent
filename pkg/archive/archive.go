@@ -565,6 +565,14 @@ func (tree *nestedTree) extractNested(ctx context.Context, c malcontent.Config, 
 	archivePath := filepath.Join(d, dirName)
 
 	err = extractIn(tree.withBudget(ctx), root, d, n.extract, f, dirName)
+	if errors.Is(err, ErrUnsupportedArchive) {
+		// Named like an archive, but its content is none: there is nothing
+		// extraction could have hidden, so it is scanned as the file it is.
+		logger.Debugf("%q is no archive malcontent extracts, scanning it as a file: %v", f, err)
+		tree.extracted.Store(f, true)
+		_ = root.Remove(dirName)
+		return "", nil, true, nil
+	}
 	if err != nil {
 		if c.ExitExtraction {
 			return "", nil, false, fmt.Errorf("failed to extract archive: %w", err)

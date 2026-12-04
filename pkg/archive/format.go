@@ -105,11 +105,29 @@ var tarNames = map[string]struct{}{
 	".tgz":     {},
 }
 
+// magicNames are the extensions of single-stream formats that always open
+// with magic bytes sniffKind recognizes. A file with such a name and other
+// content is not in that format, so it holds nothing to extract.
+//
+// The tar names (.tar.gz, .tgz and the rest of tarNames) are left
+// out on purpose. A file so named whose content shows no format still goes
+// to ExtractTar and fails there, which ends the scan under --exit-extraction.
+// That is the stricter outcome.
+var magicNames = map[string]struct{}{
+	".bz2":   {},
+	".bzip2": {},
+	".gz":    {},
+	".gzip":  {},
+	".zst":   {},
+	".zstd":  {},
+}
+
 // extractorForKind returns how to extract a file named with extension ext
 // whose content is of the given kind. Content decides the format; the
 // extension only breaks the tie between reading a compressed stream as a tar
 // and writing it out as a file. A file whose content shows no known format is
-// extracted as its extension says, or not at all.
+// extracted as its extension says, or not at all: a name in magicNames says
+// nothing without its magic bytes.
 func extractorForKind(kind archiveKind, ext string) func(context.Context, string, string) error {
 	_, tarName := tarNames[ext]
 	switch kind {
@@ -146,6 +164,9 @@ func extractorForKind(kind archiveKind, ext string) func(context.Context, string
 	case kindCPIO:
 		return ExtractCPIO
 	case kindUnknown:
+		if _, ok := magicNames[ext]; ok {
+			return nil
+		}
 	}
 	return ExtractionMethod(ext)
 }
