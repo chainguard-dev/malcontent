@@ -108,6 +108,11 @@ var tarNames = map[string]struct{}{
 // magicNames are the extensions of single-stream formats that always open
 // with magic bytes sniffKind recognizes. A file with such a name and other
 // content is not in that format, so it holds nothing to extract.
+//
+// The tar names (.tar.gz, .tgz, .tar.zst and the rest of tarNames) are left
+// out on purpose. A file so named whose content shows no format still goes
+// to ExtractTar and fails there, which ends the scan under --exit-extraction.
+// That is the stricter outcome.
 var magicNames = map[string]struct{}{
 	".bz2":   {},
 	".bzip2": {},
