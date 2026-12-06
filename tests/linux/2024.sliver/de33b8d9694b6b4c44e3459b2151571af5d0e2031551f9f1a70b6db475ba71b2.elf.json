@@ -56,10 +56,10 @@
                     ],
                     "RiskScore": 4,
                     "RiskLevel": "CRITICAL",
-                    "RuleURL": "https://github.com/Neo23x0/signature-base/blob/fffcaa4d3931d791a2553f01457966144418a316/yara/gen_gobfuscate.yar#L2-L18",
+                    "RuleURL": "https://github.com/Neo23x0/signature-base/blob/a09dc48ba4078e10d725169e860ef6a7fa598d79/yara/gen_gobfuscate.yar#L2-L18",
                     "ReferenceURL": "https://github.com/unixpickle/gobfuscate",
                     "RuleAuthor": "James Quinn, Paul Hager (merged with new similar pattern)",
-                    "RuleLicenseURL": "https://github.com/Neo23x0/signature-base/blob/fffcaa4d3931d791a2553f01457966144418a316/LICENSE",
+                    "RuleLicenseURL": "https://github.com/Neo23x0/signature-base/blob/a09dc48ba4078e10d725169e860ef6a7fa598d79/LICENSE",
                     "ID": "3P/YARAForge/signature_susp_gobfuscate",
                     "RuleName": "SIGNATURE_BASE_SUSP_Gobfuscate_May21"
                 },
