@@ -19,7 +19,7 @@ require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/klauspost/compress v1.20.5
 	github.com/klauspost/pgzip v1.3.0
-	github.com/puzpuzpuz/xsync/v4 v4.5.0
+	github.com/puzpuzpuz/xsync/v4 v4.5.1
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/ulikunitz/xz v0.5.18
 	github.com/urfave/cli/v3 v3.14.0
