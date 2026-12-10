@@ -140,6 +140,17 @@ func TestTarAuditor(t *testing.T) {
 	}
 }
 
+// No archive is known to reach finish with the walk disabled, since entry
+// realigns it at every header archive/tar returns. Keep the safeguard tested.
+func TestTarAuditorFinishReportsDisabledWalk(t *testing.T) {
+	a := newTarAuditor()
+	a.state = auditDisabled
+	a.finish()
+	if a.err() == nil {
+		t.Error("finish did not report a walk left disabled")
+	}
+}
+
 func TestParseTarSize(t *testing.T) {
 	tests := []struct {
 		name   string

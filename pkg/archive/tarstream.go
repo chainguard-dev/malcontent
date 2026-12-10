@@ -91,10 +91,12 @@ func (x *tarExtraction) extract(stream io.Reader, prefix, archiveName string) er
 			// truncated one, and is never treated as a clean end.
 			return fmt.Errorf("failed to read tar header in %q: %w", archiveName, err)
 		}
+		auditor.entry(header)
 		if err := x.entry(tr, header, prefix); err != nil {
 			return err
 		}
 	}
+	auditor.finish()
 
 	// archive/tar stops at the end-of-archive marker, so bytes appended past it
 	// are never read. Drain them through the auditor: a payload hidden there

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,12 +26,18 @@ const testPayload = "MALICIOUS_BYPASS_PAYLOAD_9f2c7a1e"
 // rawTarHeader builds a 512-byte ustar header block directly so that tests can
 // express structures the archive/tar writer refuses to emit.
 func rawTarHeader(name string, size int, typeflag byte) []byte {
+	return rawTarHeaderSizeField(name, fmt.Sprintf("%011o\x00", size), typeflag)
+}
+
+// rawTarHeaderSizeField is rawTarHeader with the 12-byte size field given
+// verbatim, for encodings such as base-256.
+func rawTarHeaderSizeField(name, sizeField string, typeflag byte) []byte {
 	blk := make([]byte, tarBlockSize)
 	copy(blk[0:100], name)
 	copy(blk[100:108], "0000600\x00")
 	copy(blk[108:116], "0000000\x00")
 	copy(blk[116:124], "0000000\x00")
-	copy(blk[124:136], fmt.Sprintf("%011o\x00", size))
+	copy(blk[124:136], sizeField)
 	copy(blk[136:148], "00000000000\x00")
 	blk[156] = typeflag
 	copy(blk[257:263], "ustar\x00")
@@ -45,6 +52,28 @@ func rawTarHeader(name string, size int, typeflag byte) []byte {
 	}
 	copy(blk[148:156], fmt.Sprintf("%06o\x00 ", sum))
 	return blk
+}
+
+// rawPAXEntry builds a PAX extended header carrying records, followed by an
+// entry whose own size field is sizeField and whose data is body, padded to a
+// block boundary.
+func rawPAXEntry(records map[string]string, sizeField int, body []byte) []byte {
+	paxData := make([]byte, 0, tarBlockSize)
+	for _, k := range slices.Sorted(maps.Keys(records)) {
+		rec := " " + k + "=" + records[k] + "\n"
+		n := len(rec) + 1
+		for len(fmt.Sprint(n))+len(rec) != n {
+			n++
+		}
+		paxData = append(paxData, fmt.Sprint(n)+rec...)
+	}
+	pad := func(b []byte) []byte {
+		return slices.Concat(b, make([]byte, (tarBlockSize-len(b)%tarBlockSize)%tarBlockSize))
+	}
+	return slices.Concat(
+		rawTarHeader("PaxHeaders/f.txt", len(paxData), tar.TypeXHeader), pad(paxData),
+		rawTarHeader("f.txt", sizeField, tar.TypeReg), pad(body),
+	)
 }
 
 // tarWithEntry returns a well-formed single-entry tar including its
@@ -128,12 +157,90 @@ func TestExtractTarUnaccountedBytes(t *testing.T) {
 
 	longName := tarWithEntry(t, strings.Repeat("a", 300)+".txt", "benign")
 
-	tests := []struct {
+	// A global PAX header is returned by tr.Next before its padding is read.
+	var globalBuf bytes.Buffer
+	gw := tar.NewWriter(&globalBuf)
+	if err := gw.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "global"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	global := globalBuf.Bytes()
+
+	// A global PAX header whose own block padding holds the payload.
+	globalRec := "22 comment=global-hdr\n"
+	globalData := make([]byte, tarBlockSize)
+	copy(globalData, globalRec)
+	copy(globalData[len(globalRec)+8:], payload)
+	globalPadded := slices.Concat(rawTarHeader("pax_global_header", len(globalRec), tar.TypeXGlobalHeader), globalData)
+
+	// PAX sparse entries: the header's Size is the logical size, and the walk
+	// does not model the stored layout. Format 0.1 carries a GNU.sparse.map
+	// record; format 1.0 has none and stores its map at the start of the data.
+	paxSparse := slices.Concat(
+		rawPAXEntry(map[string]string{
+			"GNU.sparse.size":      "6",
+			"GNU.sparse.numblocks": "1",
+			"GNU.sparse.map":       "0,6",
+		}, 6, []byte("benign")),
+		make([]byte, 2*tarBlockSize),
+	)
+	sparseMap := make([]byte, tarBlockSize)
+	copy(sparseMap, "1\n0\n6\n")
+	paxSparse10Body := slices.Concat(sparseMap, []byte("benign"))
+	paxSparse10 := slices.Concat(
+		rawPAXEntry(map[string]string{
+			"GNU.sparse.major":    "1",
+			"GNU.sparse.minor":    "0",
+			"GNU.sparse.name":     "f.txt",
+			"GNU.sparse.realsize": "6",
+		}, len(paxSparse10Body), paxSparse10Body),
+		make([]byte, 2*tarBlockSize),
+	)
+
+	// Header forms whose raw size field and typeflag give a different data
+	// count from the header archive/tar returns. Each is placed before an
+	// ordinary archive, before an entry with a payload in its padding, and as
+	// the last entry before the end-of-archive marker.
+	headerForms := []struct {
+		name string
+		form []byte
+		// reportedAlone is set for a form the auditor reports even when
+		// nothing is hidden after it.
+		reportedAlone bool
+	}{
+		{
+			// archive/tar ignores the size of a header-only entry, even a
+			// negative base-256 one, but no common tar writer produces one.
+			name:          "negative base-256 size on a directory",
+			form:          rawTarHeaderSizeField("d/", strings.Repeat("\xff", 12), tar.TypeDir),
+			reportedAlone: true,
+		},
+		{
+			name: "PAX size record smaller than the size field",
+			form: rawPAXEntry(map[string]string{"size": "6"}, 0o77777777777, []byte("benign")),
+		},
+		{
+			name: "PAX size record larger than the size field",
+			form: rawPAXEntry(map[string]string{"size": "1024"}, 0, bytes.Repeat([]byte("A"), 1024)),
+		},
+		{
+			// archive/tar reads typeflag NUL with a trailing slash as a
+			// directory, which carries no data whatever its size field says.
+			name: "typeflag NUL directory with a size field",
+			form: rawTarHeader("d/", 0o77777777777, tar.TypeRegA), //nolint:staticcheck // the deprecated typeflag is the point
+		},
+	}
+
+	type unaccountedCase struct {
 		name       string
 		filename   string
 		data       []byte
 		wantUnacct bool
-	}{
+	}
+	tests := make([]unaccountedCase, 0, 12+4*len(headerForms))
+	tests = append(tests, []unaccountedCase{
 		{
 			name:       "trailing data after end-of-archive marker",
 			filename:   "trailing.tar",
@@ -165,6 +272,36 @@ func TestExtractTarUnaccountedBytes(t *testing.T) {
 			wantUnacct: false,
 		},
 		{
+			name:       "global PAX header reports nothing",
+			filename:   "global.tar",
+			data:       slices.Concat(global, valid),
+			wantUnacct: false,
+		},
+		{
+			name:       "global PAX header then trailing data",
+			filename:   "global-trailing.tar",
+			data:       slices.Concat(global, valid, payload),
+			wantUnacct: true,
+		},
+		{
+			name:       "payload in global PAX header padding",
+			filename:   "global-padded.tar",
+			data:       slices.Concat(globalPadded, valid),
+			wantUnacct: true,
+		},
+		{
+			name:       "PAX sparse 0.1 entry is reported",
+			filename:   "paxsparse.tar",
+			data:       paxSparse,
+			wantUnacct: true,
+		},
+		{
+			name:       "PAX sparse 1.0 entry is reported",
+			filename:   "paxsparse10.tar",
+			data:       paxSparse10,
+			wantUnacct: true,
+		},
+		{
 			name:       "trailing data after gzip stream",
 			filename:   "trailing.tar.gz",
 			data:       slices.Concat(gzipBytes(t, valid), payload),
@@ -176,14 +313,57 @@ func TestExtractTarUnaccountedBytes(t *testing.T) {
 			data:       gzipBytes(t, valid),
 			wantUnacct: false,
 		},
+	}...)
+
+	for _, hf := range headerForms {
+		alone := hf.name + " alone reports nothing"
+		if hf.reportedAlone {
+			alone = hf.name + " alone is reported"
+		}
+		tests = append(tests,
+			unaccountedCase{
+				name:       hf.name + " then trailing data",
+				filename:   "form-trailing.tar",
+				data:       slices.Concat(hf.form, valid, payload),
+				wantUnacct: true,
+			},
+			unaccountedCase{
+				name:       hf.name + " then payload in the next entry's padding",
+				filename:   "form-stuffed.tar",
+				data:       slices.Concat(hf.form, stuffed),
+				wantUnacct: true,
+			},
+			unaccountedCase{
+				name:       hf.name + " as the last entry then trailing data",
+				filename:   "form-last.tar",
+				data:       slices.Concat(hf.form, make([]byte, 2*tarBlockSize), payload),
+				wantUnacct: true,
+			},
+			unaccountedCase{
+				name:       alone,
+				filename:   "form-clean.tar",
+				data:       slices.Concat(hf.form, valid),
+				wantUnacct: hf.reportedAlone,
+			},
+		)
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := writeTemp(t, tt.filename, tt.data)
-			err := ExtractTar(t.Context(), t.TempDir(), src)
-			if got := errors.Is(err, ErrUnaccountedBytes); got != tt.wantUnacct {
-				t.Errorf("ErrUnaccountedBytes = %v (err %v), want %v", got, err, tt.wantUnacct)
+			dst := t.TempDir()
+			err := ExtractTar(t.Context(), dst, src)
+			if tt.wantUnacct {
+				if !errors.Is(err, ErrUnaccountedBytes) {
+					t.Errorf("err = %v, want ErrUnaccountedBytes", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if !corpusContains(t, dst, "benign") {
+				t.Error("benign content was not extracted")
 			}
 		})
 	}
