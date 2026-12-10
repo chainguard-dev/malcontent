@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strings"
 )
 
 const tarBlockSize = 512
@@ -32,8 +33,9 @@ const (
 	// auditTrailer is everything after the end-of-archive marker, which must be
 	// zero padding to the writer's blocking factor and nothing else.
 	auditTrailer
-	// auditDisabled stops accounting after a construct the block walk cannot
-	// model, so that an unusual archive is not reported as an attack.
+	// auditDisabled stops accounting after a header block the walk cannot
+	// decode. The next entry archive/tar returns realigns the walk; a walk that
+	// is still disabled when the stream ends is reported by finish.
 	auditDisabled
 )
 
@@ -165,8 +167,9 @@ func (a *tarAuditor) consumeHeader() {
 
 	size, ok := parseTarSize(a.blk[124:136])
 	if !ok {
-		// archive/tar rejects the same field, so extraction fails on its own and
-		// the archive is retained without the auditor having to say so.
+		// archive/tar rejects most such fields, and extraction then fails on its
+		// own. It accepts some, such as a negative size on a header-only entry;
+		// entry realigns the walk once archive/tar returns that entry.
 		a.state = auditDisabled
 		return
 	}
@@ -180,6 +183,59 @@ func (a *tarAuditor) consumeHeader() {
 	a.dataLeft = size
 	a.padLeft = (tarBlockSize - (size % tarBlockSize)) % tarBlockSize
 	a.state = auditData
+}
+
+// entry realigns the walk with the entry tr.Next just returned. At that point
+// the walk has consumed exactly through the entry's header block, so the counts
+// for the data that follows are taken from the header as archive/tar parsed it:
+// after PAX records are merged and the typeflag is normalized. The raw size
+// field and typeflag can disagree with both, which would otherwise let the walk
+// lose its place or switch itself off without reporting anything.
+func (a *tarAuditor) entry(h *tar.Header) {
+	if a.violation != nil {
+		return
+	}
+	// archive/tar returns a global PAX header before reading its padding. The
+	// walk already accounts for it from the header's own size field, which is
+	// the count archive/tar uses for it too.
+	if h.Typeflag == tar.TypeXGlobalHeader {
+		return
+	}
+	// For a PAX sparse entry h.Size is the logical file size, not the stored
+	// byte count, and the stored layout is described by a sparse map the walk
+	// does not parse. Report it, as consumeHeader does an old GNU sparse entry.
+	for k := range h.PAXRecords {
+		if strings.HasPrefix(k, "GNU.sparse.") {
+			a.fail("PAX sparse entry layout cannot be accounted for")
+			return
+		}
+	}
+
+	a.buffered = 0
+	a.zeroBlocks = 0
+	a.dataLeft = 0
+	a.padLeft = 0
+	if h.Size < 0 {
+		// archive/tar accepts a negative size on a header-only entry, but no
+		// common tar writer produces one, so report it.
+		a.fail("negative tar entry size")
+		return
+	}
+	if h.Size == 0 || isTarHeaderOnlyType(h.Typeflag) {
+		a.state = auditHeader
+		return
+	}
+	a.dataLeft = h.Size
+	a.padLeft = (tarBlockSize - (h.Size % tarBlockSize)) % tarBlockSize
+	a.state = auditData
+}
+
+// finish reports a walk that is still disabled once the tar reader is done:
+// its bytes from that point on were never accounted for.
+func (a *tarAuditor) finish() {
+	if a.state == auditDisabled {
+		a.fail("tar header could not be accounted for")
+	}
 }
 
 // isTarHeaderOnlyType mirrors the archive/tar internal predicate for entries
@@ -204,8 +260,8 @@ func isZeroBlock(b []byte) bool {
 
 // parseTarSize decodes a tar numeric size field, handling both NUL/space padded
 // octal and the GNU base-256 encoding used for large values. It reports false
-// for anything it cannot decode, which disables accounting rather than treating
-// an unfamiliar archive as an attack.
+// for anything it cannot decode, which disables the walk until entry realigns
+// it; a walk still disabled when the stream ends is reported by finish.
 func parseTarSize(b []byte) (int64, bool) {
 	if len(b) == 0 {
 		return 0, false
