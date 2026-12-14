@@ -464,6 +464,9 @@ func TestExtractBehaviors(t *testing.T) {
 		nil,
 		{ID: "c2/addr/ip"},
 		{ID: "exfil"},
+		{ID: "exfil/"},
+		{ID: "exfil//nested"},
+		{ID: "c2/addr/ip/nested"},
 		{ID: ""},
 		{ID: "/addr"},
 		{ID: "anti-static/base64/eval"},
@@ -487,7 +490,10 @@ func TestExtractBehaviors(t *testing.T) {
 		{
 			name:        "technique level keeps full non-empty IDs",
 			sensitivity: TECHNIQUE,
-			want:        map[string]struct{}{"anti-static/base64/eval": {}, "c2/addr/ip": {}, "exfil": {}, "/addr": {}},
+			want: map[string]struct{}{
+				"anti-static/base64/eval": {}, "c2/addr/ip": {}, "c2/addr/ip/nested": {},
+				"exfil": {}, "exfil/": {}, "exfil//nested": {}, "/addr": {},
+			},
 		},
 		{
 			name:        "risk-change level extracts nothing",

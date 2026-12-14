@@ -24,22 +24,22 @@ const maxLinearKeys = 64
 // kept, as the most telling, and the behavior records how many were cut.
 const maxMatchStrings = 1000
 
-// appendMatchedStrings appends the text of each of m's matches that lies
-// within fc to dst, in pattern order, and returns the extended slice. A match
-// containing unprintable bytes is escaped (see escapeMatch). The appended
-// strings are copies, so they stay valid after fc is released. yara-x does
-// not expose the matched text, as rendering it would slow down scans that do
-// not need it.
+// appendMatchedStrings collects the text of in-range matches in pattern
+// order. It skips common repeats, leaving any others for matchStrings.
+// escapeMatch copies the text so it stays valid after fc is released.
 func appendMatchedStrings(dst []string, fc []byte, m *yarax.Rule) []string {
 	fcl := uint64(len(fc))
 	patterns := m.Patterns()
 
-	// A pattern often matches the same bytes many times, so an identical
-	// match reuses the previous copy.
+	// matchStrings only needs distinct text. A literal can match thousands
+	// of times, so skip repeats before growing the scratch slice.
 	var prevRaw []byte
-	prev, havePrev := "", false
 	for i := range patterns {
 		matches := patterns[i].Matches()
+		// Some patterns alternate between a few strings. Check at most
+		// eight distinct values before falling back to adjacent repeats.
+		seen := make([][]byte, 0, 8)
+	nextMatch:
 		for j := range matches {
 			// Skip matches that do not lie within fc, which may be truncated.
 			// Comparing o with the room before the match cannot overflow.
@@ -48,10 +48,23 @@ func appendMatchedStrings(dst []string, fc []byte, m *yarax.Rule) []string {
 				continue
 			}
 			b := fc[o : o+l]
-			if !havePrev || !bytes.Equal(b, prevRaw) {
-				prevRaw, prev, havePrev = b, escapeMatch(b), true
+			if prevRaw != nil && bytes.Equal(b, prevRaw) {
+				continue
 			}
-			dst = append(dst, prev)
+			prevRaw = b
+			if seen != nil && len(matches) > cap(seen) {
+				for _, raw := range seen {
+					if bytes.Equal(b, raw) {
+						continue nextMatch
+					}
+				}
+				if len(seen) < cap(seen) {
+					seen = append(seen, b)
+				} else {
+					seen = nil
+				}
+			}
+			dst = append(dst, escapeMatch(b))
 		}
 	}
 	return dst
@@ -147,6 +160,11 @@ func longestUnique(raw []string) []string {
 
 	slices.SortFunc(keys, longestFirst)
 	keys = slices.Compact(keys)
+	// Distinct keys of the same length cannot contain one another.
+	// Keep the separator fallback below for keys containing NUL.
+	if !nul && len(keys[0]) == len(keys[len(keys)-1]) {
+		return keys
+	}
 
 	// The suffix array separates keys with the lowest byte value absent from
 	// all of them. Without NUL in any key that separator is NUL, and the
@@ -221,6 +239,15 @@ func longestUniqueSuffixArray(keys []string) []string {
 	longest := make([]string, 0, len(keys))
 next:
 	for i, k := range keys {
+		// A key occurs once in itself. Unless it contains the separator,
+		// any second occurrence must be inside another key. Avoid allocating
+		// a list of every offset for common substrings.
+		if strings.IndexByte(k, sep) < 0 {
+			if len(sa.Lookup([]byte(k), 2)) == 1 {
+				longest = append(longest, k)
+			}
+			continue
+		}
 		for _, pos := range sa.Lookup([]byte(k), -1) {
 			if insideOther(i, pos) {
 				continue next

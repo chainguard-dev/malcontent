@@ -906,15 +906,9 @@ const (
 // parseBehaviorID parses a behavior ID into its component parts.
 func parseBehaviorID(id string) behavior {
 	// The technique keeps any deeper components.
-	parts := strings.SplitN(id, "/", 3)
-	bc := behavior{objective: parts[0]}
-	if len(parts) > 1 {
-		bc.resource = parts[1]
-	}
-	if len(parts) > 2 {
-		bc.technique = parts[2]
-	}
-	return bc
+	objective, rest, _ := strings.Cut(id, "/")
+	resource, technique, _ := strings.Cut(rest, "/")
+	return behavior{objective: objective, resource: resource, technique: technique}
 }
 
 // extractBehaviors extracts unique components at the specified sensitivity level from behaviors.
@@ -926,20 +920,22 @@ func extractBehaviors(behaviors []*malcontent.Behavior, sensitivity int) map[str
 			continue
 		}
 
-		bc := parseBehaviorID(b.ID)
-
 		switch sensitivity {
 		case OBJECTIVE:
-			if bc.objective != "" {
-				components[bc.objective] = struct{}{}
+			if objective, _, _ := strings.Cut(b.ID, "/"); objective != "" {
+				components[objective] = struct{}{}
 			}
 		case RESOURCE:
-			if bc.objective != "" && bc.resource != "" {
-				key := fmt.Sprintf("%s/%s", bc.objective, bc.resource)
-				components[key] = struct{}{}
-			} else if bc.objective != "" {
-				components[bc.objective] = struct{}{}
+			bc := parseBehaviorID(b.ID)
+			if bc.objective == "" {
+				continue
 			}
+			// Both components are already contiguous in the ID.
+			n := len(bc.objective)
+			if bc.resource != "" {
+				n += 1 + len(bc.resource)
+			}
+			components[b.ID[:n]] = struct{}{}
 		case TECHNIQUE:
 			if b.ID != "" {
 				components[b.ID] = struct{}{}
@@ -955,19 +951,7 @@ func behaviorsChanged(fr, tr *malcontent.FileReport, sensitivity int) bool {
 	sb := extractBehaviors(fr.Behaviors, sensitivity)
 	db := extractBehaviors(tr.Behaviors, sensitivity)
 
-	for bc := range db {
-		if _, ok := sb[bc]; !ok {
-			return true
-		}
-	}
-
-	for bc := range sb {
-		if _, ok := db[bc]; !ok {
-			return true
-		}
-	}
-
-	return false
+	return !maps.Equal(sb, db)
 }
 
 // filterDiff returns a boolean dictating whether a diff report should be ignored depending on the following conditions:

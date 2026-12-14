@@ -225,6 +225,71 @@ func BenchmarkMatchStrings(b *testing.B) {
 	}
 }
 
+// BenchmarkMatchStringsDistinct exercises fixed-width identifiers and
+// overlapping matches that occur at many offsets in longer matches.
+func BenchmarkMatchStringsDistinct(b *testing.B) {
+	fixed := make([]string, 3000)
+	for i := range fixed {
+		fixed[i] = fmt.Sprintf("m%07dx", i)
+	}
+	nested := make([]string, 128)
+	for i := range nested {
+		nested[i] = strings.Repeat("a", i+1)
+	}
+	for _, tc := range []struct {
+		name string
+		keys []string
+	}{
+		{"fixed", fixed},
+		{"nested", nested},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			buf := make([]string, len(tc.keys))
+			b.ReportAllocs()
+			for b.Loop() {
+				copy(buf, tc.keys)
+				matchStrings("rule", buf)
+			}
+		})
+	}
+}
+
+// TestRenderRepeatedMatches covers both a small repeating set and a pattern
+// with enough distinct matches to exceed the report limit.
+func TestRenderRepeatedMatches(t *testing.T) {
+	t.Parallel()
+	rules := compileTestRules(t, map[string]string{
+		"test/repeat": `rule repeat_text { strings: $a = /item[0-9]{4}/ condition: #a > 1 }`,
+	})
+	for _, n := range []int{8, maxMatchStrings + 5} {
+		items := make([]string, n)
+		for i := range items {
+			items[i] = fmt.Sprintf("item%04d", i)
+		}
+		data := []byte(strings.Repeat(strings.Join(items, " ")+" ", 3))
+		rule := reportMatchedRule(t, rules, data, "repeat_text")
+		rb := reportBuilder{fc: data}
+		got, omitted := rb.render(rule)
+		want := items[:min(n, maxMatchStrings)]
+		if !slices.Equal(got, want) || omitted != n-len(want) {
+			t.Fatalf("%d distinct matches: got %d kept, %d omitted, want first %d kept, %d omitted", n, len(got), omitted, len(want), n-len(want))
+		}
+	}
+}
+
+func BenchmarkRenderRepeatedMatches(b *testing.B) {
+	rules := compileTestRules(b, map[string]string{
+		"test/repeat": `rule repeat_text { strings: $a = "hello" condition: #a > 1 }`,
+	})
+	data := []byte(strings.Repeat("hello ", 10000))
+	rule := scanBuf(b, rules, data).MatchingRules()[0]
+	b.ReportAllocs()
+	for b.Loop() {
+		rb := reportBuilder{fc: data}
+		rb.render(rule)
+	}
+}
+
 func BenchmarkContainsUnprintableValid(b *testing.B) {
 	data := []byte("This is a test string with only printable characters 1234567890")
 	for b.Loop() {
