@@ -578,8 +578,8 @@ func buildReport(ctx context.Context, path string, matching []*yarax.Rule, c mal
 	displayPath := trimDisplayPath(path, expath, c)
 	rb := newReportBuilder(initFileReport(displayPath, checksum, size, len(matching)), fc, matching)
 	rb.classify(c, kind, filepath.ToSlash(displayPath))
-	rb.resolve(buildIgnoreMap(c.IgnoreTags))
-	fr := rb.finish(c)
+	highest := rb.resolve(buildIgnoreMap(c.IgnoreTags))
+	fr := rb.finish(reportFloor(c, highest))
 
 	// The quantity upgrade counts the HIGH behaviors the report shows, after
 	// overrides, ignored rules and tags, and the merging of rules that share a
@@ -618,13 +618,15 @@ func buildReport(ctx context.Context, path string, matching []*yarax.Rule, c mal
 type ruleMatch struct {
 	rule *yarax.Rule
 	info *ruleInfo
+	// resolve sets risk and ignored after all overrides are known.
+	risk    int
+	ignored bool
 }
 
 // reportBuilder accumulates one file's report from the rules that matched it.
 // classify picks the matches that apply to the file and records the override
-// directives among them, resolve gives each match its risk once overrides
-// apply and merges matches into behaviors, and finish filters and renders
-// them.
+// directives among them. resolve scores the matches, then finish builds
+// and renders only the behaviors that meet the report's risk threshold.
 type reportBuilder struct {
 	fr *malcontent.FileReport
 	fc []byte
@@ -640,25 +642,15 @@ type reportBuilder struct {
 	// names, and that matched, to the risk the last such override assigns.
 	assigned  map[string]int
 	overrides []overrideTarget
-	// risks holds the risk of each applicable match once overrides apply,
-	// and ignore the tags whose rules the report leaves out.
-	risks  []int
-	ignore map[string]struct{}
-	// behaviorIdx maps each behavior ID to its index in fr.Behaviors, and
-	// sources holds the rule behind the behavior at each index.
-	behaviorIdx map[string]int
-	sources     []*yarax.Rule
 	// scratch collects one rule's matched strings at a time.
 	scratch []string
 }
 
 func newReportBuilder(fr *malcontent.FileReport, fc []byte, matching []*yarax.Rule) reportBuilder {
 	return reportBuilder{
-		fr:          fr,
-		fc:          fc,
-		matching:    matching,
-		behaviorIdx: make(map[string]int, len(matching)),
-		sources:     make([]*yarax.Rule, 0, len(matching)),
+		fr:       fr,
+		fc:       fc,
+		matching: matching,
 	}
 }
 
@@ -674,6 +666,9 @@ type overrideTarget struct {
 // kind at the slash-separated path, in declaration order when c.Rules gives
 // it, and records the override directives among them.
 func (rb *reportBuilder) classify(c malcontent.Config, kind *programkind.FileType, slashPath string) {
+	if len(rb.matching) == 0 {
+		return
+	}
 	ext := ""
 	if kind != nil {
 		ext = kind.Ext
@@ -732,34 +727,28 @@ func (rb *reportBuilder) isMatching(id string) bool {
 	return ok
 }
 
-// resolve gives each applicable match its risk once overrides apply, then
-// merges the matches into behaviors by ID, so that an override decides which
-// rule represents a behavior rather than only rescoring the rule that would
-// have. Override rules, meta/ rules, and rules carrying a tag in ignore add
-// no behavior.
-func (rb *reportBuilder) resolve(ignore map[string]struct{}) {
-	rb.ignore = ignore
-	rb.risks = make([]int, len(rb.applicable))
-	for i, rm := range rb.applicable {
+// resolve applies overrides and returns the highest risk before filtering.
+// Merging behaviors keeps the highest risk for each ID, so the maximum is
+// the same without building any behaviors or a deduplication index.
+func (rb *reportBuilder) resolve(ignore map[string]struct{}) int {
+	highest := 0
+	for i := range rb.applicable {
+		rm := &rb.applicable[i]
 		ri := rm.info
 		risk, ok := rb.assigned[ri.behavior.RuleName]
 		if !ok {
 			risk = ri.risk
 		}
-		rb.risks[i] = risk
-		if ri.override || ri.isMeta || ignoreMatch(ri.tags, ignore) {
+		rm.risk = risk
+		if ri.override || ri.isMeta {
 			continue
 		}
-		b := new(malcontent.Behavior)
-		*b = ri.behavior
-		b.RiskScore = risk
-		b.RiskLevel = RiskLevels[risk]
-		if i := updateBehavior(rb.fr, b, b.ID, rb.behaviorIdx); i == len(rb.sources) {
-			rb.sources = append(rb.sources, rm.rule)
-		} else if i >= 0 {
-			rb.sources[i] = rm.rule
+		rm.ignored = ignoreMatch(ri.tags, ignore)
+		if !rm.ignored {
+			highest = max(highest, risk)
 		}
 	}
+	return highest
 }
 
 // reportFloor returns the lowest risk a behavior needs to stay in the report:
@@ -772,44 +761,42 @@ func reportFloor(c malcontent.Config, highest int) int {
 	return c.MinRisk
 }
 
-// finish drops the behaviors below the report's floor, renders the match
-// strings of those that remain, records the file attributes and metadata
-// that rules meeting the floor declare, and returns the report. Rendering is
-// the costliest step, and scans drop most behaviors, so it comes last.
-func (rb *reportBuilder) finish(c malcontent.Config) *malcontent.FileReport {
+// finish merges behaviors that meet the floor and collects file attributes.
+// Filtering before merging is safe because a lower score cannot replace a
+// higher one. Only the winning rule for each behavior needs rendering.
+func (rb *reportBuilder) finish(floor int) *malcontent.FileReport {
 	fr := rb.fr
-	floor := reportFloor(c, highestBehaviorRisk(fr))
-
-	kept, sources := fr.Behaviors[:0], rb.sources[:0]
-	for i, b := range fr.Behaviors {
-		if b.RiskScore >= floor {
-			kept = append(kept, b)
-			sources = append(sources, rb.sources[i])
-		}
-	}
-	fr.Behaviors, rb.sources = kept, sources
-	for i, b := range fr.Behaviors {
-		b.MatchStrings, b.MatchStringsOmitted = rb.render(rb.sources[i])
-	}
-
+	idx := make(map[string]int, len(rb.applicable))
+	sources := make([]*yarax.Rule, 0, len(rb.applicable))
 	pledges, caps, syscalls := []string{}, []string{}, []string{}
-	for i, rm := range rb.applicable {
+	for _, rm := range rb.applicable {
 		ri := rm.info
 		// Override rules keep their attributes whatever risk they carry.
-		if !ri.override && rb.risks[i] < floor {
+		if !ri.override && rm.risk < floor {
 			continue
 		}
 		switch {
 		case ri.override:
 		case ri.isMeta:
-			// Meta names are weird and unfortunate, depending on whether they hold a value
 			fr.Meta[ri.metaKey] = ri.metaValue
-		case ignoreMatch(ri.tags, rb.ignore):
+		case rm.ignored:
 			fr.FilteredBehaviors++
+		default:
+			b := ri.behavior
+			b.RiskScore = rm.risk
+			b.RiskLevel = RiskLevels[rm.risk]
+			if i := updateBehavior(fr, &b, b.ID, idx); i == len(sources) {
+				sources = append(sources, rm.rule)
+			} else if i >= 0 {
+				sources[i] = rm.rule
+			}
 		}
 		pledges = append(pledges, ri.pledges...)
 		caps = append(caps, ri.caps...)
 		syscalls = append(syscalls, ri.syscalls...)
+	}
+	for i, b := range fr.Behaviors {
+		b.MatchStrings, b.MatchStringsOmitted = rb.render(sources[i])
 	}
 	slices.Sort(pledges)
 	slices.Sort(syscalls)
@@ -960,10 +947,12 @@ func HighestMatchRisk(mrs *yarax.ScanResults, kind *programkind.FileType, path s
 // HighestMatchRiskRules is HighestMatchRisk for the rules that scans of the
 // file matched, as GenerateRules receives them.
 func HighestMatchRiskRules(matching []*yarax.Rule, kind *programkind.FileType, path string, expath string, c malcontent.Config) int {
+	if len(matching) == 0 {
+		return 0
+	}
 	rb := newReportBuilder(&malcontent.FileReport{}, nil, matching)
 	rb.classify(c, kind, filepath.ToSlash(trimDisplayPath(path, expath, c)))
-	rb.resolve(buildIgnoreMap(c.IgnoreTags))
-	return highestBehaviorRisk(rb.fr)
+	return rb.resolve(buildIgnoreMap(c.IgnoreTags))
 }
 
 // highestBehaviorRisk returns the highest risk score from a slice of FileReport Behaviors.

@@ -1055,10 +1055,8 @@ func TestGenerateOverrideSeverities(t *testing.T) {
 	}
 }
 
-// TestReportBuilderRenderTiming checks that resolve builds behaviors without
-// rendering their match strings, and that finish renders them only for the
-// behaviors that remain, along with the strings of the override rules behind
-// the override entries.
+// TestReportBuilderRenderTiming checks that scoring needs no behavior
+// records and finish renders only the surviving behaviors and overrides.
 func TestReportBuilderRenderTiming(t *testing.T) {
 	t.Parallel()
 	yrs := compileTestRules(t, map[string]string{
@@ -1071,18 +1069,15 @@ func TestReportBuilderRenderTiming(t *testing.T) {
 	rb := newReportBuilder(initFileReport("test/path", "cksum", int64(len(fc)), len(matching)), fc, matching)
 	c := malcontent.Config{MinRisk: MEDIUM}
 	rb.classify(c, nil, "test/path")
-	rb.resolve(nil)
-
-	if got, want := reportSortedNames(rb.fr), []string{"render_dropped", "render_target"}; !slices.Equal(got, want) {
-		t.Fatalf("behaviors after resolve: got = %v, want = %v", got, want)
+	highest := rb.resolve(nil)
+	if highest != MEDIUM {
+		t.Fatalf("risk after overrides = %d, want %d", highest, MEDIUM)
 	}
-	for _, b := range rb.fr.Behaviors {
-		if b.MatchStrings != nil {
-			t.Errorf("%s MatchStrings after resolve: got = %q, want = nil", b.RuleName, b.MatchStrings)
-		}
+	if len(rb.fr.Behaviors) != 0 || rb.scratch != nil {
+		t.Fatal("resolve built behaviors or rendered matches before filtering")
 	}
 
-	fr := rb.finish(c)
+	fr := rb.finish(reportFloor(c, highest))
 	if len(fr.Behaviors) != 1 {
 		t.Fatalf("behaviors after finish: got = %v, want only %q", reportSortedNames(fr), "render_target")
 	}
