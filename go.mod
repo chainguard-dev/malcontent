@@ -22,12 +22,12 @@ require (
 	github.com/puzpuzpuz/xsync/v4 v4.5.1
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/ulikunitz/xz v0.5.18
-	github.com/urfave/cli/v3 v3.14.0
+	github.com/urfave/cli/v3 v3.15.0
 	go.uber.org/goleak v1.3.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.48.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
 )
 
 require (
