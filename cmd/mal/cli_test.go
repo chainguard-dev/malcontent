@@ -426,6 +426,9 @@ func TestGlobalFlagRiskAndFilterDefaults(t *testing.T) {
 	if cfg.IgnoreRules != nil {
 		t.Errorf("default IgnoreRules: got = %v, want = nil", cfg.IgnoreRules)
 	}
+	if len(cfg.RuleCategories) != 0 || len(cfg.ExcludeRuleCategories) != 0 {
+		t.Errorf("default RuleCategories/ExcludeRuleCategories: got = %v/%v, want = none/none", cfg.RuleCategories, cfg.ExcludeRuleCategories)
+	}
 }
 
 func TestConfigFromFlags(t *testing.T) {
@@ -492,6 +495,19 @@ func TestConfigFromFlags(t *testing.T) {
 				t.Helper()
 				if want := []string{"py_lib_*", "exfil_x"}; !slices.Equal(cfg.IgnoreRules, want) {
 					t.Errorf("IgnoreRules: got = %v, want = %v", cfg.IgnoreRules, want)
+				}
+			},
+		},
+		{
+			name: "rule categories and excluded rule categories are repeatable and split on commas",
+			args: []string{"mal", "--rule-category", "net", "--rule-category", "exfil,fs/file", "--exclude-rule-category", "net/url", "--exclude-rule-category", "3P,fs/file/read", "scan"},
+			check: func(t *testing.T, cfg malcontent.Config) {
+				t.Helper()
+				if want := []string{"net", "exfil", "fs/file"}; !slices.Equal(cfg.RuleCategories, want) {
+					t.Errorf("RuleCategories: got = %v, want = %v", cfg.RuleCategories, want)
+				}
+				if want := []string{"net/url", "3P", "fs/file/read"}; !slices.Equal(cfg.ExcludeRuleCategories, want) {
+					t.Errorf("ExcludeRuleCategories: got = %v, want = %v", cfg.ExcludeRuleCategories, want)
 				}
 			},
 		},

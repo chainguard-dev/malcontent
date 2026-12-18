@@ -56,6 +56,7 @@ malcontent is at its best analyzing programs that run on Linux. Still, it also p
 ```text
 GLOBAL OPTIONS:
    --all                       Ignore nothing within a provided scan path
+   --exclude-rule-category string  Hide matches whose rule path starts with one of the given categories (e.g. fs, net/url), even those --rule-category selects; repeatable
    --exit-extraction           Exit when encountering file extraction errors
    --exit-first-miss           Exit with status 1 if scan source has no matching capabilities
    --exit-first-hit            Exit with status 1 if scan source has matching capabilities
@@ -79,6 +80,7 @@ GLOBAL OPTIONS:
    --platform string           OCI image index platforms to scan as comma-separated os/arch[/variant] (default: all)
    --profile, -p               Generate profile and trace files
    --quantity-increases-risk   Increase file risk score based on behavior quantity
+   --rule-category string      Only show matches whose rule path starts with one of the given categories (e.g. exfil, exfil/stealer); repeatable
    --stats, -s                 Show scan statistics
    --third-party               Include third-party rules which may have licensing restrictions
    --verbose                   Emit verbose logging messages to stderr
@@ -94,6 +96,11 @@ GLOBAL OPTIONS:
 > An image's filesystem is extracted as a container runtime assembles it from the layers, so files that an upper layer deletes are not scanned.  
 > Every platform of a multi-platform image is scanned, each under a directory named for its platform such as `linux-arm64-v8`; `--platform` narrows the selection, and a single selected platform is scanned at the image root.  
 > The image config's `Env`, `Entrypoint`, and `Cmd` are scanned as a shell script named `malcontent-image-config.sh` at the image root (`malcontent-image-config.N.sh` if the image has a file of that name).
+
+> `--rule-category` and `--exclude-rule-category` filter findings by the rule path at the start of each behavior ID, such as `net/url/request`. Both are repeatable and accept comma-separated categories.  
+> A category matches its own path and every path below it: `net` matches `net/http/post`, and `fs/file/delete` matches that rule but not `fs/file/delete_forcibly`.  
+> An excluded category wins over a broader selected one, so `--rule-category=net --exclude-rule-category=net/url` shows the networking findings other than URL handling.  
+> A file's risk is recomputed from the findings it keeps. `--rule-category` drops a file left with none, while `--exclude-rule-category` alone leaves such a file to `--min-file-risk`, like a file without findings.
 
 ## Modes
 
