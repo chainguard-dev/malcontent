@@ -63,13 +63,14 @@ func ExtractTar(ctx context.Context, d string, f string) (err error) {
 	// as the temporary directory named after the scanned archive.
 	filename := filepath.Base(f)
 	ext := programkind.GetExt(filename)
+	extLower := strings.ToLower(ext)
 	switch {
-	case kind == kindXZ && ext == ".xz":
-		return decompressTo(ctx, root, singleFileName(f, ".xz"), counter, buf, func() (io.Reader, func(), error) {
+	case kind == kindXZ && extLower == ".xz":
+		return decompressTo(ctx, root, singleFileName(f, ext), counter, buf, func() (io.Reader, func(), error) {
 			r, err := newXZReader(tf, fi.Size())
 			return r, func() {}, err
 		})
-	case kind == kindBzip2 && (ext == ".tar.bz2" || strings.HasPrefix(ext, ".tbz")):
+	case kind == kindBzip2 && (extLower == ".tar.bz2" || strings.HasPrefix(extLower, ".tbz")):
 		// The decompressed stream is a tar, so name it as one: nested
 		// extraction then extracts it.
 		uncompressed := strings.TrimSuffix(filename, ext) + ".tar"

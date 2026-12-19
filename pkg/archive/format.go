@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/chainguard-dev/malcontent/pkg/programkind"
 )
@@ -129,6 +130,7 @@ var magicNames = map[string]struct{}{
 // extracted as its extension says, or not at all: a name in magicNames says
 // nothing without its magic bytes.
 func extractorForKind(kind archiveKind, ext string) func(context.Context, string, string) error {
+	ext = strings.ToLower(ext)
 	_, tarName := tarNames[ext]
 	switch kind {
 	case kindZip:
