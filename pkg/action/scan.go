@@ -246,9 +246,9 @@ func scanSniffed(ctx context.Context, c malcontent.Config, path string, s *sniff
 
 	if len(fr.Behaviors) == 0 {
 		if isArchive {
-			return &malcontent.FileReport{Path: fmt.Sprintf("%s ∴ %s", absPath, clean)}, nil
+			return &malcontent.FileReport{Path: absPath + report.ArchiveSeparator + clean}, nil
 		}
-		return &malcontent.FileReport{Path: report.DisplayPath(path, c.TrimPrefixes)}, nil
+		return &malcontent.FileReport{Path: report.EscapePath(report.DisplayPath(path, c.TrimPrefixes))}, nil
 	}
 
 	return fr, nil
@@ -318,16 +318,17 @@ func archivePaths(fr *malcontent.FileReport, c malcontent.Config, path, absPath,
 	// Both display paths reuse absPath. The extracted file and the extraction
 	// directory are spelled alike, so that one is relative to the other
 	// however each was reached.
-	absPath = report.DisplayPath(formatPath(absPath), c.TrimPrefixes)
+	samePath := absPath == path
+	absPath = report.EscapePath(report.DisplayPath(formatPath(absPath), c.TrimPrefixes))
 	pathAbs = report.DisplayPath(formatPath(pathAbs), nil)
 	archiveRootAbs = report.DisplayPath(formatPath(archiveRootAbs), nil)
 
 	fr.ArchiveRoot = archiveRootAbs
 	fr.FullPath = pathAbs
-	clean := CleanPath(pathAbs, archiveRootAbs)
+	clean := report.EscapePath(CleanPath(pathAbs, archiveRootAbs))
 
-	if absPath != "" && absPath != path {
-		fr.Path = fmt.Sprintf("%s ∴ %s", absPath, clean)
+	if absPath != "" && !samePath && absPath != path {
+		fr.Path = absPath + report.ArchiveSeparator + clean
 	}
 	return absPath, clean, nil
 }
@@ -814,17 +815,28 @@ func fileKey(path string, scanInfo scanPathInfo, c malcontent.Config) string {
 	case c.OCI:
 		return archiveEntryKey(scanInfo.imageURI, CleanPath(path, scanInfo.ociExtractPath), c.TrimPrefixes)
 	case scanInfo.key != "":
-		return report.DisplayPath(scanInfo.key, c.TrimPrefixes)
+		return report.EscapePath(report.DisplayPath(scanInfo.key, c.TrimPrefixes))
 	}
-	return report.DisplayPath(path, c.TrimPrefixes)
+	return report.EscapePath(report.DisplayPath(path, c.TrimPrefixes))
 }
 
 // archiveEntryKey returns the report key of entry, a path within the archive
-// that reports name archivePath. It joins the two as the entry's display path
-// does, "<archive> ∴ <entry>", so entries that share a path in different
-// archives keep separate keys.
+// or image that reports name archivePath. Each component has any literal
+// ArchiveSeparator escaped before joining them with ArchiveSeparator, so
+// entries in different archives and regular files whose paths contain " ∴ "
+// keep separate keys.
 func archiveEntryKey(archivePath, entry string, trimPrefixes []string) string {
-	return fmt.Sprintf("%s ∴ %s", report.DisplayPath(formatPath(archivePath), trimPrefixes), formatPath(entry))
+	return report.EscapePath(report.DisplayPath(formatPath(archivePath), trimPrefixes)) +
+		report.ArchiveSeparator +
+		report.EscapePath(formatPath(entry))
+}
+
+// ociArchiveEntryKey returns the report key of entry inside an archive at
+// archivePath within the OCI image imageURI.
+func ociArchiveEntryKey(imageURI, archivePath, entry string, trimPrefixes []string) string {
+	return archiveEntryKey(imageURI, archivePath, trimPrefixes) +
+		report.ArchiveSeparator +
+		report.EscapePath(formatPath(entry))
 }
 
 func cleanupOCIPath(path string, logger *clog.Logger) {

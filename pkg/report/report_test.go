@@ -1075,6 +1075,41 @@ func TestDisplayPath(t *testing.T) {
 	}
 }
 
+func TestEscapePath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "plain path unchanged", in: "/scan/app/main.sh", want: "/scan/app/main.sh"},
+		{name: "bare separator rune without spaces unchanged", in: "/app/a∴b", want: "/app/a∴b"},
+		{name: "literal archive separator escaped", in: "/scan/a.zip ∴ /payload.sh", want: "/scan/a.zip %E2%88%B4 /payload.sh"},
+		{name: "existing escaped separator gains a percent", in: "/scan/a.zip %E2%88%B4 /payload.sh", want: "/scan/a.zip %%E2%88%B4 /payload.sh"},
+		{name: "doubly escaped separator gains another percent", in: "/scan/a.zip %%E2%88%B4 /payload.sh", want: "/scan/a.zip %%%E2%88%B4 /payload.sh"},
+		{name: "overlapping separators sharing a space are all escaped", in: " ∴ ∴ ", want: " %E2%88%B4 %E2%88%B4 "},
+		{name: "overlapping escaped and literal separators", in: " %E2%88%B4 ∴ %E2%88%B4 ", want: " %%E2%88%B4 %E2%88%B4 %%E2%88%B4 "},
+		{name: "extra spaces around separator", in: "/scan/a.zip  ∴  /payload.sh", want: "/scan/a.zip  %E2%88%B4  /payload.sh"},
+		{name: "percent before separator rune left unchanged", in: "/scan/a.zip %∴ /payload.sh", want: "/scan/a.zip %∴ /payload.sh"},
+		{name: "escaped marker without trailing space unchanged", in: "/scan/a.zip %E2%88%B4", want: "/scan/a.zip %E2%88%B4"},
+	}
+
+	seen := make(map[string]string, len(tests))
+	for _, tt := range tests {
+		got := EscapePath(tt.in)
+		if got != tt.want {
+			t.Errorf("%s: EscapePath(%q) = %q, want %q", tt.name, tt.in, got, tt.want)
+		}
+		if strings.Contains(got, ArchiveSeparator) {
+			t.Errorf("%s: EscapePath(%q) = %q still contains ArchiveSeparator", tt.name, tt.in, got)
+		}
+		if prev, dup := seen[got]; dup {
+			t.Errorf("EscapePath collision: %q and %q both map to %q", prev, tt.in, got)
+		}
+		seen[got] = tt.in
+	}
+}
+
 func TestUpdateBehavior(t *testing.T) {
 	t.Parallel()
 

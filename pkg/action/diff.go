@@ -54,7 +54,7 @@ func newScanRoot(from string, isArchive bool) (scanRoot, error) {
 	if err != nil {
 		return scanRoot{}, err
 	}
-	r := scanRoot{base: report.DisplayPath(base, nil), isArchive: isArchive}
+	r := scanRoot{base: report.EscapePath(report.DisplayPath(base, nil)), isArchive: isArchive}
 	if isArchive {
 		return r, nil
 	}
@@ -69,10 +69,12 @@ func newScanRoot(from string, isArchive bool) (scanRoot, error) {
 	if !info.IsDir() {
 		root = filepath.Dir(from)
 	}
-	if r.root, err = filepath.EvalSymlinks(root); err != nil {
+	evalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
 		return scanRoot{}, err
 	}
-	r.resolved = resolvePath(r.root)
+	r.root = report.EscapePath(evalRoot)
+	r.resolved = report.EscapePath(resolvePath(evalRoot))
 	return r, nil
 }
 
@@ -101,7 +103,7 @@ func archiveEntryPath(fr *malcontent.FileReport) string {
 			root, full = resolvePath(root), resolvePath(full)
 		}
 		if rel, err := filepath.Rel(root, full); err == nil && filepath.IsLocal(rel) {
-			return "/" + filepath.ToSlash(rel)
+			return report.EscapePath("/" + filepath.ToSlash(rel))
 		}
 	}
 	// Entries without behaviors carry only their display path: "<archive> ∴ <entry>".
@@ -228,6 +230,14 @@ func relFileReport(ctx context.Context, c malcontent.Config, fromPath string, is
 		return nil, "", err
 	}
 
+	trimPrefixes := c.TrimPrefixes
+	if len(trimPrefixes) > 0 {
+		trimPrefixes = make([]string, len(c.TrimPrefixes))
+		for i, p := range c.TrimPrefixes {
+			trimPrefixes[i] = report.EscapePath(p)
+		}
+	}
+
 	fromRelPath := map[string]*malcontent.FileReport{}
 	var rangeErr error
 	fromReport.Files.Range(func(key string, fr *malcontent.FileReport) bool {
@@ -244,7 +254,7 @@ func relFileReport(ctx context.Context, c malcontent.Config, fromPath string, is
 			return false
 		}
 		// A trim prefix equal to a scanned path leaves no name to report.
-		if fr.Path = report.DisplayPath(fr.Path, c.TrimPrefixes); fr.Path == "" {
+		if fr.Path = report.DisplayPath(fr.Path, trimPrefixes); fr.Path == "" {
 			return true
 		}
 
@@ -492,7 +502,7 @@ func diffScan(ctx context.Context, c malcontent.Config, path, imageURI string, i
 	}
 	res := ScanResult{files: frs, base: base, isArchive: isArchive}
 	if isImage {
-		res.imageURI, res.tmpRoot = imageURI, report.DisplayPath(resolvePath(path), nil)
+		res.imageURI, res.tmpRoot = report.EscapePath(imageURI), report.EscapePath(report.DisplayPath(resolvePath(path), nil))
 	}
 	return res, nil
 }
