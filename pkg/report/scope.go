@@ -60,7 +60,25 @@ func scopeFromValues(meta map[string]string) ruleScope {
 	if s.hasInclude {
 		s.include = compileGlobs(include)
 		s.includeTypes = strings.Split(globExtensions(include), ",")
+		s.instructionsOnly = namesOnlyAgentInstructions(include)
 	}
 	s.exclude = compileGlobs(meta["path_exclude"])
 	return s
+}
+
+// namesOnlyAgentInstructions reports whether every glob in a path_include
+// list names coding-agent instruction files, as programkind.IsAgentInstructions
+// does: a rule written for those files and no others.
+func namesOnlyAgentInstructions(include string) bool {
+	n := 0
+	for p := range strings.SplitSeq(include, ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		if !programkind.IsAgentInstructions(strings.ReplaceAll(p, "*", "x")) {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }

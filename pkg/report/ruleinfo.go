@@ -415,6 +415,11 @@ type ruleScope struct {
 	exclude      []*glob
 	hasFiletypes bool
 	hasInclude   bool
+	// instructionsOnly is set when path_include names only coding-agent
+	// instruction files. Path globs match without regard to case, but agents
+	// load these files by their exact names, so such a rule also needs the
+	// exact name: docs/claude.md is documentation, not CLAUDE.md.
+	instructionsOnly bool
 }
 
 // newRuleScope extracts the scoping declared by a rule's metadata.
@@ -442,6 +447,9 @@ func (s *ruleScope) matches(ext string, path string) bool {
 		// extensionless files whose type malcontent identified by content).
 		if s.hasInclude && !matchesAny(s.include, path) &&
 			(ext == "" || !extMatchesTypes(s.includeTypes, ext)) {
+			return false
+		}
+		if s.instructionsOnly && !programkind.IsAgentInstructions(path) {
 			return false
 		}
 	}
