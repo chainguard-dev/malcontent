@@ -25,9 +25,9 @@ rule Windows_VulnDriver_BattlEye_10fdbac7 {
     meta:
         author = "Elastic Security"
         id = "10fdbac7-f981-463b-80b7-49503a10e9c8"
-        fingerprint = "4424480ec0507784d6fc1e437f9cd071e3432b9ef3c3ff6a3fd12991e23eb74f"
+        fingerprint = "fb4c4642e0f868adf5b86181ae4c87c9adb97c7830ef76c259dcc8f3880455a5"
         creation_date = "2026-10-29"
-        last_modified = "2026-12-02"
+        last_modified = "2026-12-21"
         description = "Subject: BattlEye Innovations e.K."
         threat_name = "Windows.VulnDriver.BattlEye"
         reference_sample = "2b120de80a5462f8395cfb7153c86dfd44f29f0776ea156ec4a34fa64e5c4797"
@@ -38,8 +38,10 @@ rule Windows_VulnDriver_BattlEye_10fdbac7 {
         os = "windows"
     strings:
         $subject_name = { 06 03 55 04 03 [2] 42 61 74 74 6C 45 79 65 20 49 6E 6E 6F 76 61 74 69 6F 6E 73 20 65 2E 4B 2E }
-        $seq1 = { 40 48 1D 17 DE 48 1B BC EB 48 57 3D 35 49 62 46 B2 49 03 0D CC 49 38 C6 97 4B 58 6E B2 4B 61 2A E9 4B 84 84 F1 4B 8A 86 27 4C 2A 05 37 4C B0 4D D9 4C FB 46 31 4F E2 F9 BC 4F D7 C5 59 4F 0D 9F 79 4E 5E 14 37 4D 1C 96 18 4D 44 0E 26 50 A7 89 D3 4E 4B EB 8C 51 D9 18 8C 50 07 98 49 51 97 CA 95 52 A1 73 C5 52 90 48 55 52 43 75 18 52 44 7C F2 51 05 75 66 52 90 48 55 52 61 67 8E 50 F2 18 E0 51 B9 1B 70 50 18 1B 02 53 38 86 18 54 C6 C4 E8 53 82 C5 EE 54 A9 18 49 54 53 59 27 56 1E 08 77 54 A9 18 49 54 5A 6F 46 54 59 1E 40 54 F8 D6 14 56 55 6E }
+        $leaf_serial_2018 = { 02 10 0F 5A 57 72 69 99 50 6B 6F 93 FD 9A 15 0B 88 FA }
+        $leaf_serial_2018_2019 = { 02 10 06 03 23 C3 20 4D F4 50 1E A1 5B 73 39 0D D8 56 }
+        $leaf_serial_2020 = { 02 10 09 4D C9 C3 B9 D0 9B 4F 1D 07 FA 32 71 00 E5 D5 }
     condition:
-        int16(uint32(0x3C) + 0x5c) == 0x0001 and int16(uint32(0x3C) + 0x18) == 0x020b and $subject_name and $seq1
+        int16(uint32(0x3C) + 0x5c) == 0x0001 and int16(uint32(0x3C) + 0x18) == 0x020b and $subject_name and 1 of ($leaf_serial*)
 }
 

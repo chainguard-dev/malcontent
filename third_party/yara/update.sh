@@ -17,9 +17,9 @@ IFS=$'\n\t'
 # a dependency, run this script, copy the computed hash printed in the abort
 # message, and append a new pinned entry below.
 #
-# yara-forge-rules-full.zip @ release tag 20261213
+# yara-forge-rules-full.zip @ release tag 20261220
 # shellcheck disable=SC2034  # referenced indirectly via ${!pin_var}
-YARAFORGE_FULL_ZIP_SHA256_20261213="8caec4adb7145eaaceecb1345f733e5d53c305cdca65012676e0adb7b5078d62"
+YARAFORGE_FULL_ZIP_SHA256_20261220="38b394398b97bff33c4262386afd2c9149a58ea3b4b74fde76ffcf9e580ef5d8"
 
 # sha256_of computes the sha256 of a file using the platform-appropriate tool.
 # Prints only the hex digest to stdout.
