@@ -20,9 +20,9 @@ There's two workflows running on this Github repository:
 * [YARA-CI](https://yara-ci.cloud.virustotal.com/): runs automatically to detect signature errors, as well as false positives and false negatives.
 * [Package Yara rules](https://github.com/bartblaze/Yara-rules/blob/master/.github/workflows/yara.yml): allows download of a complete rules file (all Yara rules from this repo in one file) for convenience.
 
-This rules file, `rules.yar`, can be downloaded from the [Actions](https://github.com/bartblaze/Yara-rules/actions) tab > Choose the last workflow run > Artifacts. Scroll down and you will be able to download, but you must be logged in to Github:
+This rules file, `rules.yar`, can be downloaded from the [Releases](https://github.com/bartblaze/Yara-rules/releases) section:
 
-![image](https://github.com/user-attachments/assets/904aa2af-8b91-4c01-97b4-db24f9659005)
+<img width="531" height="338" alt="image" src="https://github.com/user-attachments/assets/b8288575-5bb6-4dd8-a47a-16803f8d3f40" />
 
 
 [![Package Yara Rules](https://github.com/bartblaze/Yara-rules/actions/workflows/yara.yml/badge.svg)](https://github.com/bartblaze/Yara-rules/actions/workflows/yara.yml)
@@ -39,7 +39,7 @@ Note the `meta` section also mentions `category = "INFO"`, in which case it is a
 **v3.3.0** is minimally needed, as some rules may require a specific module. Note that it's recommended to always use the latest Yara version as found [here](https://github.com/VirusTotal/yara/releases).
 
 ## Do the rules work with YARA-X?
-Yes. [Yara-X](https://github.com/VirusTotal/yara-x), a rewrite of Yara in Rust, can also be used to run the rules.
+Yes. [Yara-X](https://github.com/VirusTotal/yara-x), a rewrite of Yara in Rust, can also be used to run the rules. Note that certain modules/imports such as pe have not been modified to work with Yara-X. **It is therefore recommended to use classic [Yara](https://github.com/VirusTotal/yara/releases) instead when using these rules**.
 
 ## Feedback?
 If you discover an issue or improvement with one of the rules, feel free to submit a PR or open an Issue. I do not accept new rules however, only modifications to existing ones.
