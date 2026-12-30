@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"reflect"
@@ -499,5 +500,75 @@ func TestScopedSetRetriesAfterCanceledCompile(t *testing.T) {
 				t.Errorf("set once compiled: got = (%p, %v), want the kept rules %p", again, err, rules)
 			}
 		})
+	}
+}
+
+// trimScopeTestFS holds a rule scoped by path_include to a directory, so a
+// trim prefix that ends inside that directory removes it from the display
+// path.
+var trimScopeTestFS = fstest.MapFS{
+	"net/download/tools.yara": {Data: []byte(`rule tools_urlopen: high {
+  meta:
+    description  = "build tool fetches a URL"
+    path_include = "tools/*.py"
+  strings:
+    $a = "urlopen("
+  condition:
+    $a
+}
+`)},
+}
+
+// TestScopeIgnoresTrimPrefixes checks that a path-scoped rule applies to a
+// file by its full path when TrimPrefixes shortens the path the report shows:
+// trimming changes only the displayed path, never which rules apply.
+func TestScopeIgnoresTrimPrefixes(t *testing.T) {
+	t.Parallel()
+	fss := []fs.FS{trimScopeTestFS}
+	full, err := compile.Recursive(t.Context(), fss)
+	if err != nil {
+		t.Fatalf("Recursive: %v", err)
+	}
+	split, err := compile.RecursiveSplit(t.Context(), fss)
+	if err != nil {
+		t.Fatalf("RecursiveSplit: %v", err)
+	}
+	if len(split.Scoped) == 0 {
+		t.Fatal("fixture precondition: got no scoped rules, want some")
+	}
+	registerSplit(split)
+
+	dir := t.TempDir()
+	path := scanTestWriteFile(t, filepath.Join(dir, "tools", "build", "fetch.py"), []byte("import urllib\nurllib.request.urlopen('https://example.com')\n"))
+	trim := filepath.Join(dir, "tools")
+	wantPath := filepath.Join("build", "fetch.py")
+
+	for _, rs := range []struct {
+		name  string
+		rules *yarax.Rules
+	}{{"full", full}, {"split", split.Universal}} {
+		for _, scan := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s scan=%t", rs.name, scan), func(t *testing.T) {
+				t.Parallel()
+				c := malcontent.Config{Rules: rs.rules, Scan: scan, TrimPrefixes: []string{trim}}
+				fr, err := scanSinglePath(t.Context(), c, path, fss, path, "", nil)
+				if err != nil {
+					t.Fatalf("scan: %v", err)
+				}
+				if fr.Skipped != "" {
+					t.Fatalf("skipped: %s, want the tools_urlopen match kept", fr.Skipped)
+				}
+				var names []string
+				for _, b := range fr.Behaviors {
+					names = append(names, b.RuleName)
+				}
+				if !slices.Contains(names, "tools_urlopen") {
+					t.Errorf("behaviors %q, want tools_urlopen: the rule is scoped on the full path", names)
+				}
+				if fr.Path != wantPath {
+					t.Errorf("path = %q, want %q: the report shows the trimmed path", fr.Path, wantPath)
+				}
+			})
+		}
 	}
 }

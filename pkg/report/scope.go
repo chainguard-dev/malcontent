@@ -25,7 +25,8 @@ func NewScope(meta map[string]string) Scope {
 }
 
 // ScopeTarget is what a scope is checked against: a file's detected
-// extension and its display path, the inputs reports use.
+// extension and its path before any display prefix is trimmed, the inputs
+// reports use.
 type ScopeTarget struct {
 	ext  string
 	path string
@@ -34,7 +35,7 @@ type ScopeTarget struct {
 // NewScopeTarget returns the target for the file at path, scanned within
 // expath, whose detected kind is kind.
 func NewScopeTarget(kind *programkind.FileType, path, expath string, c malcontent.Config) ScopeTarget {
-	t := ScopeTarget{path: filepath.ToSlash(trimDisplayPath(path, expath, c))}
+	t := ScopeTarget{path: filepath.ToSlash(scopePath(path, expath, c))}
 	if kind != nil {
 		t.ext = kind.Ext
 	}
