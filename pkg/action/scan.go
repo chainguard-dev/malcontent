@@ -792,7 +792,7 @@ func handleSniffedFile(ctx context.Context, path string, s *sniffed, scanInfo sc
 		fr.Path = key
 	}
 	// The exit criteria judge what the filters leave of the file.
-	TrimFileReport(fr, c.RuleCategories)
+	TrimFileReport(fr, c.RuleCategories, c.ExcludeRuleCategories)
 	if err := meetExitCriteria(fr, path, c, matchChan, matchOnce); err != nil {
 		return err
 	}
@@ -918,7 +918,7 @@ func Scan(ctx context.Context, c malcontent.Config) (*malcontent.Report, error) 
 		return nil, nil
 	}
 
-	ApplyCategoryFilter(r, c.RuleCategories)
+	ApplyCategoryFilter(r, c.RuleCategories, c.ExcludeRuleCategories)
 
 	// The scan is complete at this point, so filtering always finishes: a
 	// returned report never mixes filtered and unfiltered files. An empty key

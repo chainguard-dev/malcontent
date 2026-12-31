@@ -55,6 +55,7 @@ var (
 	concurrencyFlag           int
 	diffImageFlag             bool
 	diffReportFlag            bool
+	excludeRuleCategoriesFlag []string
 	exitExtractionFlag        bool
 	exitExtractorPanicFlag    bool
 	exitFirstHitFlag          bool
@@ -278,6 +279,13 @@ func globalFlags() []cli.Flag {
 			Value:       false,
 			Usage:       "Ignore nothing within a provided scan path",
 			Destination: &allFlag,
+			Local:       false,
+		},
+		&cli.StringSliceFlag{
+			Name:        "exclude-rule-category",
+			Value:       []string{},
+			Usage:       "Hide matches whose rule path starts with one of the given categories (e.g. fs, net/url), even those --rule-category selects; repeatable, no-op when unset",
+			Destination: &excludeRuleCategoriesFlag,
 			Local:       false,
 		},
 		&cli.BoolFlag{
@@ -784,6 +792,7 @@ func configFromFlags() (malcontent.Config, error) {
 
 	mc := malcontent.Config{
 		Concurrency:              max(1, concurrencyFlag),
+		ExcludeRuleCategories:    excludeRuleCategoriesFlag,
 		ExitExtraction:           exitExtractionFlag,
 		ExitOnExtractorPanic:     exitExtractorPanicFlag,
 		ExitFirstHit:             exitFirstHitFlag,

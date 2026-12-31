@@ -49,7 +49,7 @@ func TestFilterBehaviorsByCategory_Empty(t *testing.T) {
 		{ID: "exfil/stealer/foo"},
 		{ID: "net/http/get"},
 	}
-	got, dropped := FilterBehaviorsByCategory(bs, nil)
+	got, dropped := FilterBehaviorsByCategory(bs, nil, nil)
 	if dropped != 0 {
 		t.Errorf("dropped = %d, want 0 for empty cats", dropped)
 	}
@@ -70,7 +70,7 @@ func TestFilterBehaviorsByCategory_Single(t *testing.T) {
 		{ID: "net/http/get"},
 		{ID: "exfil/discord"},
 	}
-	got, dropped := FilterBehaviorsByCategory(bs, []string{"exfil"})
+	got, dropped := FilterBehaviorsByCategory(bs, []string{"exfil"}, nil)
 	if dropped != 1 {
 		t.Errorf("dropped = %d, want 1", dropped)
 	}
@@ -89,7 +89,7 @@ func TestFilterBehaviorsByCategory_Multiple(t *testing.T) {
 		{ID: "net/http/get"},
 		{ID: "fs/read/secret"},
 	}
-	got, dropped := FilterBehaviorsByCategory(bs, []string{"exfil", "net"})
+	got, dropped := FilterBehaviorsByCategory(bs, []string{"exfil", "net"}, nil)
 	if dropped != 1 {
 		t.Errorf("dropped = %d, want 1", dropped)
 	}
@@ -104,7 +104,7 @@ func TestFilterBehaviorsByCategory_Unknown(t *testing.T) {
 		{ID: "exfil/stealer/foo"},
 		{ID: "net/http/get"},
 	}
-	got, dropped := FilterBehaviorsByCategory(bs, []string{"definitely-not-a-category"})
+	got, dropped := FilterBehaviorsByCategory(bs, []string{"definitely-not-a-category"}, nil)
 	if dropped != 2 {
 		t.Errorf("dropped = %d, want 2", dropped)
 	}
@@ -128,7 +128,7 @@ func TestFilterBehaviorsByCategory_NeverAdds(t *testing.T) {
 		{"nope"},
 		{""},
 	} {
-		got, _ := FilterBehaviorsByCategory(bs, cats)
+		got, _ := FilterBehaviorsByCategory(bs, cats, nil)
 		if len(got) > len(bs) {
 			t.Errorf("filter added behaviors for cats=%v: len(got)=%d > len(in)=%d", cats, len(got), len(bs))
 		}
@@ -152,7 +152,7 @@ func TestFilterBehaviorsByCategory_SkipsNilEntries(t *testing.T) {
 		{ID: "net/http/get"},
 		{ID: "exfil/discord"},
 	}
-	got, dropped := FilterBehaviorsByCategory(bs, []string{"exfil"})
+	got, dropped := FilterBehaviorsByCategory(bs, []string{"exfil"}, nil)
 	if dropped != 1 {
 		t.Errorf("dropped: got = %d, want = 1", dropped)
 	}
@@ -171,7 +171,7 @@ func TestFilterBehaviorsByCategory_PrefixBoundary(t *testing.T) {
 		{ID: "exfil/stealer/foo"},
 		{ID: "exfiltrate/oops"},
 	}
-	got, _ := FilterBehaviorsByCategory(bs, []string{"exfil"})
+	got, _ := FilterBehaviorsByCategory(bs, []string{"exfil"}, nil)
 	if len(got) != 1 || got[0].ID != "exfil/stealer/foo" {
 		t.Errorf("got = %v, want exactly [exfil/stealer/foo]", got)
 	}
@@ -190,7 +190,7 @@ func TestApplyCategoryFilter_DropsEmptyFiles(t *testing.T) {
 	})
 	r := &malcontent.Report{Files: files}
 
-	ApplyCategoryFilter(r, []string{"exfil"})
+	ApplyCategoryFilter(r, []string{"exfil"}, nil)
 
 	if _, ok := r.Files.Load("/a"); ok {
 		t.Errorf("/a present after filtering for exfil: got = true, want = false")
@@ -216,7 +216,7 @@ func TestApplyCategoryFilter_PreservesOthers(t *testing.T) {
 	})
 	r := &malcontent.Report{Files: files}
 
-	ApplyCategoryFilter(r, []string{"exfil"})
+	ApplyCategoryFilter(r, []string{"exfil"}, nil)
 
 	xRep, ok := r.Files.Load("/x")
 	if !ok {
@@ -239,8 +239,8 @@ func TestApplyCategoryFilter_NoOpWhenUnset(t *testing.T) {
 	})
 	r := &malcontent.Report{Files: files}
 
-	ApplyCategoryFilter(r, nil)
-	ApplyCategoryFilter(r, []string{})
+	ApplyCategoryFilter(r, nil, nil)
+	ApplyCategoryFilter(r, []string{}, nil)
 
 	xRep, ok := r.Files.Load("/x")
 	if !ok {
@@ -260,10 +260,10 @@ func TestTrimFileReport_NoOpWhenUnset(t *testing.T) {
 			{ID: "net/get"},
 		},
 	}
-	if !TrimFileReport(fr, nil) {
+	if !TrimFileReport(fr, nil, nil) {
 		t.Fatalf("TrimFileReport(nil cats) = false, want true")
 	}
-	if !TrimFileReport(fr, []string{}) {
+	if !TrimFileReport(fr, []string{}, nil) {
 		t.Fatalf("TrimFileReport(empty cats) = false, want true")
 	}
 	if len(fr.Behaviors) != 2 {
@@ -280,7 +280,7 @@ func TestTrimFileReport_TrimsInPlace(t *testing.T) {
 			{ID: "net/get"},
 		},
 	}
-	if !TrimFileReport(fr, []string{"net"}) {
+	if !TrimFileReport(fr, []string{"net"}, nil) {
 		t.Fatalf("TrimFileReport = false, want true (one match remains)")
 	}
 	if len(fr.Behaviors) != 1 || fr.Behaviors[0].ID != "net/get" {
@@ -296,7 +296,7 @@ func TestTrimFileReport_KeepsFileWhenNoMatch(t *testing.T) {
 			{ID: "data/foo"},
 		},
 	}
-	if TrimFileReport(fr, []string{"net"}) {
+	if TrimFileReport(fr, []string{"net"}, nil) {
 		t.Fatalf("TrimFileReport = true, want false (no match)")
 	}
 	if len(fr.Behaviors) != 0 {
@@ -311,7 +311,7 @@ func TestFilterFileReportByCategory_ComposesWithMinRiskInputs(t *testing.T) {
 		{ID: "exfil/discord", RiskScore: 4},
 		{ID: "net/http/get", RiskScore: 4},
 	}
-	cat, _ := FilterBehaviorsByCategory(bs, []string{"exfil"})
+	cat, _ := FilterBehaviorsByCategory(bs, []string{"exfil"}, nil)
 
 	highOnly := make([]*malcontent.Behavior, 0, len(cat))
 	for _, b := range cat {
@@ -383,7 +383,7 @@ func TestTrimFileReportRescores(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fr := &malcontent.FileReport{Behaviors: tt.behaviors, RiskScore: tt.risk, RiskLevel: report.RiskLevels[tt.risk]}
-			TrimFileReport(fr, tt.categories)
+			TrimFileReport(fr, tt.categories, nil)
 			if fr.RiskScore != tt.wantRisk || fr.RiskLevel != report.RiskLevels[tt.wantRisk] {
 				t.Errorf("risk: got = %d (%s), want = %d (%s)", fr.RiskScore, fr.RiskLevel, tt.wantRisk, report.RiskLevels[tt.wantRisk])
 			}

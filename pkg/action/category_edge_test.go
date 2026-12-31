@@ -44,7 +44,7 @@ func TestMatchesAnyCategoryEmptyEntryDoesNotEndTheSearch(t *testing.T) {
 func TestFilterBehaviorsByCategoryIgnoresEmptyCategories(t *testing.T) {
 	t.Parallel()
 	bs := []*malcontent.Behavior{{ID: "exfil/foo"}, {ID: "net/get"}, {ID: "exfil/bar"}}
-	got, dropped := FilterBehaviorsByCategory(bs, []string{"", "exfil"})
+	got, dropped := FilterBehaviorsByCategory(bs, []string{"", "exfil"}, nil)
 	if want := []string{"exfil/foo", "exfil/bar"}; !slices.Equal(categoryTestIDs(got), want) {
 		t.Errorf("kept IDs: got = %q, want = %q", categoryTestIDs(got), want)
 	}
@@ -98,7 +98,7 @@ func TestTrimFileReportEdgeCases(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TrimFileReport(tt.fr, tt.cats); got != tt.want {
+			if got := TrimFileReport(tt.fr, tt.cats, nil); got != tt.want {
 				t.Errorf("TrimFileReport: got = %v, want = %v", got, tt.want)
 			}
 			if tt.fr == nil {
@@ -127,7 +127,7 @@ func TestApplyCategoryFilterWithoutFiles(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ApplyCategoryFilter(tt.r, []string{"exfil"})
+			ApplyCategoryFilter(tt.r, []string{"exfil"}, nil)
 			if tt.r != nil && tt.r.Files != nil {
 				t.Errorf("Files: got = %v, want nil", tt.r.Files)
 			}
@@ -155,7 +155,7 @@ func TestCategoryMatchingIgnoresEmptyCategories(t *testing.T) {
 			if got := MatchesAnyCategory(tt.id, tt.cats); got != tt.want {
 				t.Errorf("MatchesAnyCategory(%q, %q): got = %v, want = %v", tt.id, tt.cats, got, tt.want)
 			}
-			kept, dropped := FilterBehaviorsByCategory([]*malcontent.Behavior{{ID: tt.id}}, tt.cats)
+			kept, dropped := FilterBehaviorsByCategory([]*malcontent.Behavior{{ID: tt.id}}, tt.cats, nil)
 			wantKept := 0
 			if tt.want {
 				wantKept = 1
