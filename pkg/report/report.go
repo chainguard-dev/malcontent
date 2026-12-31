@@ -50,7 +50,57 @@ const (
 	LevelMEDIUM   = "MEDIUM"
 	LevelHIGH     = "HIGH"
 	LevelCRITICAL = "CRITICAL"
+	// ArchiveSeparator joins an archive or image path with a member path in
+	// report keys and display paths.
+	ArchiveSeparator = " ∴ "
+
+	// escapedArchiveSeparator is the UTF-8 percent-encoding of U+2234 (∴) used
+	// to escape a literal ArchiveSeparator in a single path component.
+	escapedArchiveSeparator     = "%E2%88%B4"
+	escapedArchiveSeparatorBody = "E2%88%B4"
 )
+
+// EscapePath escapes any literal ArchiveSeparator (" ∴ ") in a single path
+// component so that joining an archive or image path with a member path by
+// ArchiveSeparator never collides with a regular file whose path contains it.
+// Each literal " ∴ " becomes " %E2%88%B4 ", and an existing " %...E2%88%B4 "
+// (one or more '%' bytes between a space and "E2%88%B4 ") gains one extra '%'
+// byte so the mapping is injective. Paths that contain neither " ∴ " nor
+// "E2%88%B4" are returned unchanged without allocating.
+func EscapePath(s string) string {
+	if !strings.Contains(s, ArchiveSeparator) && !strings.Contains(s, escapedArchiveSeparatorBody) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + len(escapedArchiveSeparator))
+	for i := 0; i < len(s); {
+		if s[i] == ' ' {
+			if strings.HasPrefix(s[i:], ArchiveSeparator) {
+				b.WriteByte(' ')
+				b.WriteString(escapedArchiveSeparator)
+				// Keep the trailing space for the next iteration so overlapping
+				// runs such as " ∴ ∴ " are all escaped.
+				i += len(ArchiveSeparator) - 1
+				continue
+			}
+			j := i + 1
+			for j < len(s) && s[j] == '%' {
+				j++
+			}
+			if j > i+1 && strings.HasPrefix(s[j:], escapedArchiveSeparatorBody+" ") {
+				b.WriteString(s[i:j])
+				b.WriteByte('%')
+				b.WriteString(escapedArchiveSeparatorBody)
+				// Keep the trailing space for the next iteration.
+				i = j + len(escapedArchiveSeparatorBody)
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
 
 // Well-known rule-tag and file-extension literals treated specially by
 // the report pipeline. Grouped here so callers avoid repeating the raw
@@ -576,7 +626,7 @@ func GenerateRules(ctx context.Context, path string, matching []*yarax.Rule, c m
 
 func buildReport(ctx context.Context, path string, matching []*yarax.Rule, c malcontent.Config, expath string, fc []byte, size int64, checksum string, kind *programkind.FileType) (*malcontent.FileReport, error) {
 	displayPath := trimDisplayPath(path, expath, c)
-	rb := newReportBuilder(initFileReport(displayPath, checksum, size, len(matching)), fc, matching)
+	rb := newReportBuilder(initFileReport(EscapePath(displayPath), checksum, size, len(matching)), fc, matching)
 	rb.classify(c, kind, filepath.ToSlash(displayPath))
 	highest := rb.resolve(buildIgnoreMap(c.IgnoreTags))
 	fr := rb.finish(reportFloor(c, highest))

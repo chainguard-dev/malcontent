@@ -4,8 +4,11 @@
 package action
 
 import (
+	"bytes"
 	"errors"
+	"maps"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/chainguard-dev/malcontent/pkg/file"
 	"github.com/chainguard-dev/malcontent/pkg/malcontent"
+	"github.com/chainguard-dev/malcontent/pkg/render"
 	"github.com/chainguard-dev/malcontent/pkg/report"
 )
 
@@ -33,7 +37,8 @@ func TestArchiveEntryKey(t *testing.T) {
 		{name: "macOS private prefix is dropped as in display paths", archive: "/private/var/a.zip", entry: "/main.sh", want: "/var/a.zip ∴ /main.sh"},
 		{name: "backslashes in the entry path become slashes only where they separate", archive: "a.zip", entry: `\app\main.sh`, want: pathTestSlashed("a.zip ∴ /app/main.sh", `a.zip ∴ \app\main.sh`)},
 		{name: "an entry named with a backslash keeps it", archive: "a.zip", entry: `/app/a\b`, want: pathTestSlashed("a.zip ∴ /app/a/b", `a.zip ∴ /app/a\b`)},
-		{name: "archive inside an OCI image is named by the image", archive: scanTestImageURI + " ∴ /usr/lib/a.jar", entry: "/A.class", want: scanTestImageURI + " ∴ /usr/lib/a.jar ∴ /A.class"},
+		{name: "literal archive separator in archive path is escaped", archive: "/scan/dir ∴ /a.zip", entry: "/payload.sh", want: "/scan/dir %E2%88%B4 /a.zip ∴ /payload.sh"},
+		{name: "literal archive separator in entry path is escaped", archive: "/scan/a.zip", entry: "/dir ∴ /payload.sh", want: "/scan/a.zip ∴ /dir %E2%88%B4 /payload.sh"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,6 +48,25 @@ func TestArchiveEntryKey(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("archive inside an OCI image is named by the image and escapes literal separators", func(t *testing.T) {
+		t.Parallel()
+		ociTests := []struct {
+			name    string
+			archive string
+			entry   string
+			want    string
+		}{
+			{name: "normal OCI archive", archive: "/usr/lib/a.jar", entry: "/A.class", want: scanTestImageURI + " ∴ /usr/lib/a.jar ∴ /A.class"},
+			{name: "OCI archive with literal separator in path", archive: "/usr/lib ∴ /a.jar", entry: "/A.class", want: scanTestImageURI + " ∴ /usr/lib %E2%88%B4 /a.jar ∴ /A.class"},
+			{name: "OCI archive with literal separator in entry", archive: "/usr/lib/a.jar", entry: "/a ∴ /A.class", want: scanTestImageURI + " ∴ /usr/lib/a.jar ∴ /a %E2%88%B4 /A.class"},
+		}
+		for _, tt := range ociTests {
+			if got := ociArchiveEntryKey(scanTestImageURI, tt.archive, tt.entry, nil); got != tt.want {
+				t.Errorf("%s: ociArchiveEntryKey = %q, want %q", tt.name, got, tt.want)
+			}
+		}
+	})
 
 	t.Run("same entry in different archives has different keys", func(t *testing.T) {
 		t.Parallel()
@@ -73,7 +97,9 @@ func TestFileKey(t *testing.T) {
 	}{
 		{name: "file is keyed by its path", path: "/scan/app/main.sh", scanInfo: scanPathInfo{originalPath: "/scan", effectivePath: "/scan"}, want: "/scan/app/main.sh"},
 		{name: "file path is trimmed", path: "/scan/app/main.sh", scanInfo: scanPathInfo{originalPath: "/scan", effectivePath: "/scan"}, trim: []string{"/scan"}, want: "app/main.sh"},
+		{name: "file path with literal archive separator is escaped", path: "/scan/a.zip ∴ /payload.sh", scanInfo: scanPathInfo{originalPath: "/scan", effectivePath: "/scan"}, want: "/scan/a.zip %E2%88%B4 /payload.sh"},
 		{name: "OCI image file is keyed by the image and its path in it", path: extract + "/app/main.sh", scanInfo: oci, ociScan: true, want: scanTestImageURI + " ∴ /app/main.sh"},
+		{name: "OCI image file with literal archive separator is escaped", path: extract + "/a.zip ∴ /payload.sh", scanInfo: oci, ociScan: true, want: scanTestImageURI + " ∴ /a.zip %E2%88%B4 /payload.sh"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -283,4 +309,124 @@ func TestScanKeepsBackslashNamesDistinct(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestScanKeepsArchiveSeparatorNamesDistinct verifies that a regular file whose
+// path contains a literal " ∴ " does not collide with an archive member key (or
+// with a file whose path literally contains the escaped marker) in Scan, JSON,
+// YAML, or Diff reports.
+func TestScanKeepsArchiveSeparatorNamesDistinct(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows strips trailing spaces from directory names")
+	}
+	yrs, rfs := scanTestRules(t)
+
+	t.Run("colliding regular file, archive member, and escaped-marker file stay distinct in JSON and YAML", func(t *testing.T) {
+		t.Parallel()
+		root := diffTestTempDir(t)
+
+		archivePayload := []byte(diffTestShellPayload("archive-member"))
+		literalPayload := []byte(diffTestShellPayload("literal-separator"))
+		escapedPayload := []byte(diffTestShellPayload("escaped-marker"))
+
+		buildZipFile(t, filepath.Join(root, "a.zip"), map[string][]byte{"payload.sh": archivePayload})
+		scanTestWriteFile(t, filepath.Join(root, "a.zip ∴ ", "payload.sh"), literalPayload)
+		scanTestWriteFile(t, filepath.Join(root, "a.zip %E2%88%B4 ", "payload.sh"), escapedPayload)
+
+		c := malcontent.Config{Concurrency: 2, Rules: yrs, RuleFS: rfs, ScanPaths: []string{root}}
+		r, err := Scan(t.Context(), c)
+		if err != nil {
+			t.Fatalf("Scan: %v", err)
+		}
+
+		archiveKey := filepath.Join(root, "a.zip") + " ∴ /payload.sh"
+		literalKey := filepath.Join(root, "a.zip %E2%88%B4 ", "payload.sh")
+		escapedKey := filepath.Join(root, "a.zip %%E2%88%B4 ", "payload.sh")
+		wantKeys := slices.Sorted(slices.Values([]string{archiveKey, literalKey, escapedKey}))
+
+		if got := scanTestKeys(r.Files); !slices.Equal(got, wantKeys) {
+			t.Fatalf("report keys: got = %q, want = %q", got, wantKeys)
+		}
+
+		shas := map[string]string{}
+		r.Files.Range(func(key string, fr *malcontent.FileReport) bool {
+			if fr.Path != key {
+				t.Errorf("Path for key %q: got = %q, want = %q", key, fr.Path, key)
+			}
+			shas[key] = fr.SHA256
+			return true
+		})
+		if shas[archiveKey] == shas[literalKey] || shas[archiveKey] == shas[escapedKey] || shas[literalKey] == shas[escapedKey] {
+			t.Fatalf("distinct files must retain distinct SHA256 digests: %+v", shas)
+		}
+
+		for _, format := range []string{"json", "yaml"} {
+			var buf bytes.Buffer
+			rend, err := render.New(format, &buf)
+			if err != nil {
+				t.Fatalf("render.New(%q): %v", format, err)
+			}
+			if err := rend.Full(t.Context(), &c, r); err != nil {
+				t.Fatalf("%s render: %v", format, err)
+			}
+			loaded, err := report.Load(buf.Bytes())
+			if err != nil {
+				t.Fatalf("report.Load(%s): %v", format, err)
+			}
+			if got := slices.Sorted(maps.Keys(loaded.FileReports)); !slices.Equal(got, wantKeys) {
+				t.Errorf("%s keys: got = %q, want = %q", format, got, wantKeys)
+			}
+			for _, k := range wantKeys {
+				if fr := loaded.FileReports[k]; fr == nil || fr.SHA256 != shas[k] {
+					t.Errorf("%s entry %q: got = %+v, want SHA256 %q", format, k, fr, shas[k])
+				}
+			}
+		}
+	})
+
+	t.Run("harmless decoy at colliding path cannot hide archive member finding", func(t *testing.T) {
+		t.Parallel()
+		root := diffTestTempDir(t)
+
+		buildZipFile(t, filepath.Join(root, "a.zip"), map[string][]byte{"payload.sh": []byte(diffTestShellPayload("hidden-archive"))})
+		scanTestWriteFile(t, filepath.Join(root, "a.zip ∴ ", "payload.sh"), []byte(scanTestLocaleScript))
+
+		c := malcontent.Config{
+			Concurrency: 2,
+			MinFileRisk: report.HIGH,
+			MinRisk:     report.HIGH,
+			Rules:       yrs,
+			RuleFS:      rfs,
+			Scan:        true,
+			ScanPaths:   []string{root},
+		}
+		r, err := Scan(t.Context(), c)
+		if err != nil {
+			t.Fatalf("Scan: %v", err)
+		}
+		want := []string{filepath.Join(root, "a.zip") + " ∴ /payload.sh"}
+		if got := scanTestKeys(r.Files); !slices.Equal(got, want) {
+			t.Errorf("report keys: got = %q, want = %q", got, want)
+		}
+	})
+
+	t.Run("diff keeps colliding archive member and regular file distinct", func(t *testing.T) {
+		t.Parallel()
+		root := diffTestTempDir(t)
+		srcDir, destDir := filepath.Join(root, "src"), filepath.Join(root, "dest")
+		scanTestWriteFile(t, filepath.Join(srcDir, "a.zip ∴ ", "payload.sh"), []byte(scanTestLocaleScript))
+		buildZipFile(t, filepath.Join(srcDir, "a.zip"), map[string][]byte{"payload.sh": []byte(scanTestLocaleScript)})
+		scanTestWriteFile(t, filepath.Join(destDir, "a.zip ∴ ", "payload.sh"), []byte(diffTestShellPayload("file-v2")))
+		buildZipFile(t, filepath.Join(destDir, "a.zip"), map[string][]byte{"payload.sh": []byte(diffTestShellPayload("archive-v2"))})
+
+		c := malcontent.Config{Concurrency: 2, Rules: yrs, RuleFS: rfs, ScanPaths: []string{srcDir, destDir}}
+		r, err := Diff(t.Context(), c, nil)
+		if err != nil {
+			t.Fatalf("Diff: %v", err)
+		}
+		if got := r.Diff.Modified.Len(); got != 2 {
+			t.Errorf("modified files: got = %d, want = 2", got)
+		}
+	})
 }

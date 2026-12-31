@@ -146,7 +146,10 @@ type foundArchive struct {
 type archiveScan struct {
 	path        string
 	displayPath string
-	tree        *archive.Tree
+	// imageURI, when set, names the OCI image holding the archive, and
+	// displayPath is the archive's path within that image.
+	imageURI string
+	tree     *archive.Tree
 	// tmpRoot is the tree's directory with symlinks resolved, which scanned
 	// paths, and so the reports' paths, are below; root reaches the files
 	// beneath it.
@@ -160,6 +163,14 @@ type archiveScan struct {
 
 	mu  sync.Mutex
 	err error
+}
+
+// entryKey returns the report key of entry within a.
+func (a *archiveScan) entryKey(entry string, trimPrefixes []string) string {
+	if a.imageURI != "" {
+		return ociArchiveEntryKey(a.imageURI, a.displayPath, entry, trimPrefixes)
+	}
+	return archiveEntryKey(a.displayPath, entry, trimPrefixes)
 }
 
 // fail records the archive's first error, which ends its scan and, with
@@ -624,7 +635,7 @@ func (q *scanQueue) runProcess(t task) error {
 	}
 	defer s.close()
 	if programkind.IsSupportedArchiveKind(p.path, s.kind) {
-		return q.extract(t, p.key, func() (*archive.Tree, error) { return q.extractCopy(s, p) }, func() error { return q.handle(t, s) })
+		return q.extract(t, "", p.key, func() (*archive.Tree, error) { return q.extractCopy(s, p) }, func() error { return q.handle(t, s) })
 	}
 	return q.handle(t, s)
 }
@@ -661,18 +672,20 @@ func (q *scanQueue) extractCopy(s *sniffed, p *procTarget) (*archive.Tree, error
 func (q *scanQueue) openArchive(t task) error {
 	// Reports name an archive inside an OCI image by the image and its path
 	// within it rather than by the temporary extraction path.
-	displayPath := t.path
+	imageURI, displayPath := "", t.path
 	if q.c.OCI {
-		displayPath = fmt.Sprintf("%s ∴ %s", t.target.info.imageURI, CleanPath(t.path, t.target.info.ociExtractPath))
+		imageURI = t.target.info.imageURI
+		displayPath = CleanPath(t.path, t.target.info.ociExtractPath)
 	}
-	return q.extract(t, displayPath, func() (*archive.Tree, error) { return q.openTree(t) }, func() error { return q.scanPlain(t) })
+	return q.extract(t, imageURI, displayPath, func() (*archive.Tree, error) { return q.openTree(t) }, func() error { return q.scanPlain(t) })
 }
 
 // extract extracts t, an archive, with open and queues the files extraction
-// produced; reports name the archive displayPath. When extraction fails or
-// produces nothing, plain scans t as a file, so that nothing it holds goes
-// unscanned, unless extraction errors end the scan.
-func (q *scanQueue) extract(t task, displayPath string, open func() (*archive.Tree, error), plain func() error) error {
+// produced; reports name the archive displayPath (or imageURI and displayPath
+// for an archive inside an OCI image). When extraction fails or produces
+// nothing, plain scans t as a file, so that nothing it holds goes unscanned,
+// unless extraction errors end the scan.
+func (q *scanQueue) extract(t task, imageURI, displayPath string, open func() (*archive.Tree, error), plain func() error) error {
 	path := t.path
 	tree, err := open()
 	if err != nil {
@@ -698,6 +711,7 @@ func (q *scanQueue) extract(t task, displayPath string, open func() (*archive.Tr
 	a := &archiveScan{
 		path:        path,
 		displayPath: displayPath,
+		imageURI:    imageURI,
 		tree:        tree,
 		tmpRoot:     tmpRoot,
 		root:        root,
@@ -853,8 +867,12 @@ func (q *scanQueue) runEntry(t task) {
 		return
 	}
 	entry := strings.TrimPrefix(t.path, a.tmpRoot)
+	key := a.entryKey(entry, q.c.TrimPrefixes)
+	if a.imageURI != "" && fr.Skipped == "" {
+		fr.Path = key
+	}
 	TrimFileReport(fr, q.c.RuleCategories)
-	if err := meetExitCriteria(fr, archiveEntryKey(a.displayPath, entry, q.c.TrimPrefixes), q.c, q.matchChan, q.matchOnce); err != nil {
+	if err := meetExitCriteria(fr, key, q.c, q.matchChan, q.matchOnce); err != nil {
 		q.fail(err)
 		return
 	}
@@ -869,7 +887,7 @@ func (q *scanQueue) entryError(a *archiveScan, t task, err error) {
 		return
 	}
 	entry := strings.TrimPrefix(t.path, a.tmpRoot)
-	key := archiveEntryKey(a.displayPath, entry, q.c.TrimPrefixes)
+	key := a.entryKey(entry, q.c.TrimPrefixes)
 	q.logger.Errorf("unable to scan %s: %v", key, err)
 	a.frs.Store(entry, &malcontent.FileReport{Path: key, Skipped: skipReason(err)})
 }
@@ -991,7 +1009,7 @@ func (q *scanQueue) completeArchive(a *archiveScan) {
 			return true
 		}
 
-		q.r.Files.Store(archiveEntryKey(a.displayPath, entry, c.TrimPrefixes), fr)
+		q.r.Files.Store(a.entryKey(entry, c.TrimPrefixes), fr)
 		if c.Renderer != nil && q.r.Diff == nil && fr.RiskScore >= c.MinFileRisk && len(fr.Behaviors) > 0 {
 			if err := c.Renderer.File(ctx, fr); err != nil {
 				q.logger.Errorf("render error: %v", err)
