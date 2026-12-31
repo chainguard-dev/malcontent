@@ -105,8 +105,18 @@ rule dynamic_require_double_obscured: critical {
   strings:
     $ref = /require\(\w{0,16}\d\w{0,16}\(.{0,16}\d\w{0,16}/
 
+    // A condition, as Solidity's require() takes one: compared with something, or
+    // followed by its message.
+    //   require(_checkOnERC721Received(address(0), to), "ERC721: ...")
+    //   require(uint256(s) <= 0x7FFF, "ECDSA: ...")
+    // An import takes one name and nothing else. Quotes are kept out of the call's
+    // own arguments, so a hidden name handed over as text always counts as one.
+    $not_condition = /require\(\w{1,33}\(([^()"'\r\n]{0,64}\([^()"'\r\n]{0,64}\)){0,4}[^()"'\r\n]{0,64}\)(\s{0,4}(==|!=|<|>)|,\s{0,32}["'])/
+
   condition:
-    $ref
+    // require a $ref that isn't itself such a condition; more of them than the
+    // loop looks at stay flagged
+    #ref > 256 or for any i in (1..math.min(#ref, 256)): (not $not_condition at @ref[i])
 }
 
 rule python_eval_hex: high {
