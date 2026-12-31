@@ -126,7 +126,7 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
-      - uses: chainguard-dev/actions/gofmt@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
+      - uses: chainguard-dev/actions/gofmt@0863f45219c1d06a5b4e5673ac9c479e0c584fa3 # v1.8.8
         with:
           args: -s
 
@@ -164,7 +164,7 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
-      - uses: chainguard-dev/actions/goimports@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
+      - uses: chainguard-dev/actions/goimports@0863f45219c1d06a5b4e5673ac9c479e0c584fa3 # v1.8.8
 
   golangci-lint:
     name: golangci-lint
