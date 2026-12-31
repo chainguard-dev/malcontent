@@ -1,8 +1,0 @@
-# ruby/2020.bitcoin-ruby/extconf.rb: critical
-3P/guarddog/capability_process_spawn: low
-anti-static/base64/exec: critical
-data/base64/decode: medium
-discover/system/platform: medium
-exec/program/opaque: high
-fs/file/write: medium
-os/fd/write: low
