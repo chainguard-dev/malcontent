@@ -332,6 +332,7 @@ func Diff(ctx context.Context, c malcontent.Config, _ *clog.Logger) (*malcontent
 		// Extract the target and temp root from the report's file paths
 		srcResult.imageURI = reportTarget(srcResult.files)
 		srcResult.tmpRoot = report.ExtractTmpRoot(srcResult.files)
+		filterReportFiles(c, srcResult.files)
 
 		destFile, err := file.Open(destPath)
 		if err != nil {
@@ -353,6 +354,7 @@ func Diff(ctx context.Context, c malcontent.Config, _ *clog.Logger) (*malcontent
 		// Extract the target and temp root from the report's file paths
 		destResult.imageURI = reportTarget(destResult.files)
 		destResult.tmpRoot = report.ExtractTmpRoot(destResult.files)
+		filterReportFiles(c, destResult.files)
 	default:
 		if srcResult, destResult, err = diffScans(ctx, c, srcPath, destPath, srcIsArchive, destIsArchive, isImage); err != nil {
 			return nil, err
@@ -403,6 +405,32 @@ func Diff(ctx context.Context, c malcontent.Config, _ *clog.Logger) (*malcontent
 	}
 
 	return &malcontent.Report{Diff: d}, nil
+}
+
+// filterReportFiles filters the behaviors of a loaded report's files as a
+// scan filters the files it diffs. It drops the behaviors below the minimum
+// risk, rescoring each file from the ones it keeps as report generation does,
+// and then trims and rescores each file with the category filter. A report
+// records the risk and rule path of each behavior, so these filters keep what
+// they would have kept in a scan. The filters that act on the rules behind a
+// behavior, such as ignored rules and tags, took effect when the report was
+// written. Diff reads the report's target before filtering it, since an entry
+// the filters leave without behaviors no longer counts against a target.
+func filterReportFiles(c malcontent.Config, frs map[string]*malcontent.FileReport) {
+	for _, fr := range frs {
+		all := fr.Behaviors
+		kept := make([]*malcontent.Behavior, 0, len(all))
+		for _, b := range all {
+			if b.RiskScore >= c.MinRisk {
+				kept = append(kept, b)
+			}
+		}
+		if len(kept) < len(all) {
+			fr.Behaviors = kept
+			rescore(fr, all)
+		}
+		TrimFileReport(fr, c.RuleCategories)
+	}
 }
 
 // diffTrees reports whether a diff reconciles the files of its two sides by
