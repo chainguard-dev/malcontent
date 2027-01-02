@@ -1,6 +1,4 @@
-// Private rule for LOLBAS network tools detection
-// These patterns are reused across multiple threat and capability rules
-// Patterns require invocation context: flags, URLs, or IP/host arguments
+// Invocation context reduces matches on tool names mentioned as ordinary text.
 
 private rule lolbas_net
 {
@@ -51,6 +49,7 @@ rule capability_network_lolbas
         severity = "low"
         specificity = "low"
         sophistication = "low"
+        evidence_helpers = "lolbas_net"
 
         max_hits = 1
         path_include = "*.py,*.pyx,*.pyi,*.pth,*.js,*.ts,*.jsx,*.tsx,*.mjs,*.cjs,*.go"
@@ -63,5 +62,6 @@ rule capability_network_lolbas
         $socat = /['"][^'"]*\bsocat\b[^'"]*['"]/ nocase
 
     condition:
-        has_process_spawn and (lolbas_net or any of ($certutil, $bitsadmin, $powershell_*, $socat))
+        has_process_spawn and
+        (any of ($certutil, $bitsadmin, $powershell_*, $socat) or lolbas_net)
 }

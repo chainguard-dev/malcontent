@@ -1,8 +1,0 @@
-# ruby/2021.vector/vector.rb: medium
-3P/guarddog/capability_process_spawn: low
-crypto/decrypt: low
-crypto/encrypt: medium
-exec/program: medium
-exec/script/ruby: medium
-fs/file/write: medium
-net/url/embedded: medium
