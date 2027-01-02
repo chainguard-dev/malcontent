@@ -687,6 +687,11 @@ func (rb *reportBuilder) classify(c malcontent.Config, kind *programkind.FileTyp
 		})
 	}
 
+	// A coding-agent instruction file is prose, which rules written for code
+	// misread, so unless data files are included only the rules scoped to it
+	// by path apply.
+	scopedOnly := kind != nil && kind.MIME == programkind.MIMEAgentInstructions && !c.IncludeDataFiles
+
 	rb.applicable = matches[:0]
 	for _, rm := range matches {
 		ri := rm.info
@@ -694,6 +699,9 @@ func (rb *reportBuilder) classify(c malcontent.Config, kind *programkind.FileTyp
 		// rule contributes nothing to the file's risk. Matching is on the
 		// rule identifier only.
 		if ri.risk == INVALID || !ri.scope.matches(ext, slashPath) || ruleExcluded(rm.rule.Identifier(), c.IgnoreRules) {
+			continue
+		}
+		if scopedOnly && !ri.scope.hasInclude {
 			continue
 		}
 		if ri.isMalcontent {

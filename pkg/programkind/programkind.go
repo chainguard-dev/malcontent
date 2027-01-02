@@ -770,8 +770,19 @@ func Detect(ctx context.Context, path string, fc []byte) *FileType {
 	return ft
 }
 
-// detectContent is Detect for the kind of the content alone.
+// detectContent is Detect for the kind of the content alone. A coding-agent
+// instruction file takes the instruction kind only when its content would
+// otherwise be a data file, so a script or archive under an instruction name
+// keeps its own kind and every rule.
 func detectContent(ctx context.Context, path string, fc []byte) *FileType {
+	if ft := detectProgram(ctx, path, fc); ft != nil {
+		return ft
+	}
+	return agentInstructions(path, fc)
+}
+
+// detectProgram is detectContent for every kind but agent instructions.
+func detectProgram(ctx context.Context, path string, fc []byte) *FileType {
 	// handle UPX files first since mimetype.Detect does not support them
 	// and will likely misidentify them
 	if isUPX, err := IsValidUPX(ctx, fc, path); err == nil && isUPX {
