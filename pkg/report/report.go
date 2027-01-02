@@ -577,7 +577,7 @@ func GenerateRules(ctx context.Context, path string, matching []*yarax.Rule, c m
 func buildReport(ctx context.Context, path string, matching []*yarax.Rule, c malcontent.Config, expath string, fc []byte, size int64, checksum string, kind *programkind.FileType) (*malcontent.FileReport, error) {
 	displayPath := trimDisplayPath(path, expath, c)
 	rb := newReportBuilder(initFileReport(displayPath, checksum, size, len(matching)), fc, matching)
-	rb.classify(c, kind, filepath.ToSlash(displayPath))
+	rb.classify(c, kind, filepath.ToSlash(scopePath(path, expath, c)))
 	highest := rb.resolve(buildIgnoreMap(c.IgnoreTags))
 	fr := rb.finish(reportFloor(c, highest))
 
@@ -854,11 +854,18 @@ func buildIgnoreMap(ignoreTags []string) map[string]struct{} {
 }
 
 func trimDisplayPath(path string, expath string, c malcontent.Config) string {
-	displayPath := path
+	return DisplayPath(scopePath(path, expath, c), c.TrimPrefixes)
+}
+
+// scopePath returns the path a rule's path_include and path_exclude are
+// checked against: the file's path within the scanned image, or its local
+// path, before c.TrimPrefixes shortens it for display. Trimming a prefix
+// changes only how a path is shown, never which rules apply to it.
+func scopePath(path string, expath string, c malcontent.Config) string {
 	if c.OCI {
-		displayPath = strings.TrimPrefix(path, expath)
+		path = strings.TrimPrefix(path, expath)
 	}
-	return DisplayPath(displayPath, c.TrimPrefixes)
+	return dropPrivate(path)
 }
 
 func initFileReport(path string, checksum string, size int64, matchCount int) *malcontent.FileReport {
@@ -951,7 +958,7 @@ func HighestMatchRiskRules(matching []*yarax.Rule, kind *programkind.FileType, p
 		return 0
 	}
 	rb := newReportBuilder(&malcontent.FileReport{}, nil, matching)
-	rb.classify(c, kind, filepath.ToSlash(trimDisplayPath(path, expath, c)))
+	rb.classify(c, kind, filepath.ToSlash(scopePath(path, expath, c)))
 	return rb.resolve(buildIgnoreMap(c.IgnoreTags))
 }
 
