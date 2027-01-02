@@ -1,8 +1,0 @@
-# python/clean/setuptools/test_pyprojecttoml.py: medium
-3P/guarddog/capability_process_spawn: low
-c2/tool_transfer/os: low
-discover/system/platform: medium
-exec/imports/python: low
-fs/file/open: low
-net/url/embedded: low
-os/fd/write: low
